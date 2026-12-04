@@ -165,7 +165,15 @@ impl Gen6Reader {
     }
 
     pub fn mt_state(&self) -> u32 {
+        self.mt_state_at(self.mt_state_index())
+    }
+
+    pub fn checked_mt_state(&self) -> Option<u32> {
         let index = self.mt_state_index();
+        (index <= 624).then(|| self.mt_state_at(index))
+    }
+
+    fn mt_state_at(&self, index: u32) -> u32 {
         pnp::read(self.addrs.mt_start + if index != 624 { index * 4 } else { 0 })
     }
 

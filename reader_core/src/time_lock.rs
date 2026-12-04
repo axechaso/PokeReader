@@ -1,10 +1,11 @@
-//! Development UI, cache diagnostics, and a controlled Y cache-write experiment.
+//! Development UI, cache diagnostics, and the Pokémon Y seed clock.
 use crate::pnp::{self, Button};
 use alloc::{format, string::String};
 use core::fmt::Write;
+use core::sync::atomic::{AtomicBool, Ordering};
 use time_lock_core::{
     clock::{Clock, Mode},
-    date::{from_1900_ms, DateTime},
+    date::{from_1900_ms, to_1900_ms, DateTime},
     preset::{Preset, MAX_PRESET_BYTES, TITLES},
     trace::{Event, Observation, Trace},
 };
@@ -38,9 +39,10 @@ impl Drop for Guard {
 
 static mut TRACE: Trace<TRACE_CAPACITY> = Trace::new();
 static mut SESSION: u64 = 0;
-static mut PLATFORM_READY: bool = false;
+static PLATFORM_READY: AtomicBool = AtomicBool::new(false);
 static mut LAST_Y_GAME_TIME_CACHE: u64 = u64::MAX;
-static mut Y_GAME_TIME_LOCK_TARGET: Option<u64> = None;
+static Y_BOOT_READ_SEEN: AtomicBool = AtomicBool::new(false);
+static mut Y_SEED_CLOCK: YSeedClock = YSeedClock::new(0);
 
 const Y_TITLE_ID: u64 = 0x0004000000055E00;
 const Y_GAME_TIME_CACHE: u32 = 0x005D45E0;
@@ -86,35 +88,121 @@ pub fn observe_seed(seed: u32) {
 }
 
 fn y_title_loaded() -> bool {
-    pnp::title_id() == Y_TITLE_ID
-        && matches!(crate::title::loaded_title(), Ok(crate::title::LoadedTitle::Y))
+    pnp::title_id() == Y_TITLE_ID && matches!(crate::title::loaded_title(), Ok(crate::title::LoadedTitle::Y))
 }
 
-fn set_y_game_time_lock(preset: &Preset) {
-    let target = if y_title_loaded()
-        && preset.enabled
-        && preset.initial_mode == Mode::Frozen
-        && pnp::is_memory_mapped(Y_GAME_TIME_CACHE)
-        && pnp::is_memory_mapped(Y_GAME_TIME_CACHE + 7)
-    {
-        preset.target.to_epoch_ms().ok().and_then(|value| u64::try_from(value).ok())
-    } else {
-        None
+struct YSeedClock {
+    origin_tick: u64,
+    paused_at: Option<u64>,
+    excluded_ticks: u64,
+    target_ms: Option<i64>,
+}
+
+impl YSeedClock {
+    const fn new(tick: u64) -> Self {
+        Self {
+            origin_tick: tick,
+            paused_at: None,
+            excluded_ticks: 0,
+            target_ms: None,
+        }
+    }
+
+    fn set_paused(&mut self, now: u64, paused: bool) {
+        match (self.paused_at, paused) {
+            (None, true) => self.paused_at = Some(now),
+            (Some(start), false) => {
+                self.excluded_ticks += now.saturating_sub(start);
+                self.paused_at = None;
+            }
+            _ => {}
+        }
+    }
+
+    fn set_preset(&mut self, preset: &Preset) {
+        self.target_ms = if preset.enabled && preset.initial_mode == Mode::Frozen {
+            preset.target.to_epoch_ms().ok()
+        } else {
+            None
+        };
+    }
+
+    fn seed_time(&mut self, now: u64, restart: bool) -> Option<(i64, u64)> {
+        let active_tick = self.paused_at.unwrap_or(now).checked_sub(self.excluded_ticks)?;
+        if restart {
+            self.origin_tick = active_tick;
+        }
+        let mut clock = Clock::new(TICK_HZ).ok()?;
+        clock
+            .start_session(self.target_ms?, Mode::Running, self.origin_tick)
+            .ok()?;
+        let game_ms = clock.read(active_tick).ok()?;
+        Some((game_ms, to_1900_ms(game_ms).ok()? as u64))
+    }
+}
+
+fn ensure_platform_ready() -> bool {
+    // Setup, like preset IO, is owned by the frame thread.
+    if !PLATFORM_READY.load(Ordering::Acquire) && unsafe { host_tl_platform_init() } == 0 {
+        PLATFORM_READY.store(true, Ordering::Release);
+    }
+    PLATFORM_READY.load(Ordering::Acquire)
+}
+
+pub fn start_y_seed_clock() {
+    // Game threads have not started yet. Record the origin without opening SD.
+    unsafe { Y_SEED_CLOCK = YSeedClock::new(tick()) };
+}
+
+fn set_y_seed_preset(preset: &Preset) {
+    if crate::gen6::y_seed_hook_installed() && PLATFORM_READY.load(Ordering::Acquire) {
+        let _guard = Guard::lock();
+        unsafe { Y_SEED_CLOCK.set_preset(preset) };
+    }
+}
+
+pub fn load_y_seed_preset_on_frame() {
+    static mut LOADED: bool = false;
+    if crate::gen6::y_seed_hook_installed() && !unsafe { LOADED } && ensure_platform_ready() {
+        unsafe { LOADED = true };
+        let (preset, _) = load_preset(Y_TITLE_ID);
+        set_y_seed_preset(&preset);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn y_seed_clock_pause(paused: bool) {
+    if crate::gen6::y_seed_hook_installed() && PLATFORM_READY.load(Ordering::Acquire) {
+        let _guard = Guard::lock();
+        unsafe { Y_SEED_CLOCK.set_paused(tick(), paused) };
+    }
+}
+
+pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
+    let restart = is_boot && Y_BOOT_READ_SEEN.swap(true, Ordering::Relaxed);
+    if !PLATFORM_READY.load(Ordering::Acquire) {
+        return false;
+    }
+    let time = {
+        let _guard = Guard::lock();
+        unsafe { Y_SEED_CLOCK.seed_time(tick(), restart) }
     };
-    unsafe {
-        Y_GAME_TIME_LOCK_TARGET = target;
-    }
+    let Some((game_ms, os_ms)) = time else {
+        return false;
+    };
+    // The game's CFG calendar correction follows this native r0:r1 return.
+    regs[0] = os_ms as u32;
+    regs[1] = (os_ms >> 32) as u32;
+    observe(Event::SeedTimeHook, game_ms, 1);
+    true
 }
 
-pub fn apply_y_game_time_lock() {
-    let target = unsafe { Y_GAME_TIME_LOCK_TARGET };
-    if let Some(target) = target {
-        pnp::write_slice(Y_GAME_TIME_CACHE, &target.to_le_bytes());
+fn y_seed_clock_active() -> bool {
+    if !crate::gen6::y_seed_hook_installed() || !PLATFORM_READY.load(Ordering::Acquire) {
+        return false;
     }
-}
-
-fn y_game_time_lock_active() -> bool {
-    unsafe { Y_GAME_TIME_LOCK_TARGET.is_some() }
+    let _guard = Guard::lock();
+    unsafe { Y_SEED_CLOCK.target_ms.is_some() }
 }
 
 /// Read-only diagnostic for the Pokémon Y update-5 calendar cache.
@@ -186,10 +274,15 @@ fn save_preset(preset: Preset) -> bool {
 fn export_trace() -> bool {
     let (trace, session) = {
         let _guard = Guard::lock();
-        unsafe { (TRACE, SESSION) }
+        unsafe {
+            if SESSION == 0 {
+                SESSION = tick();
+            }
+            (TRACE, SESSION)
+        }
     };
-    let clock_mode = if y_game_time_lock_active() {
-        "test-cache-write"
+    let clock_mode = if y_seed_clock_active() {
+        "y-seed-elapsed"
     } else {
         "original"
     };
@@ -213,7 +306,7 @@ const FIELDS: [&str; 11] = [
     "Minute",
     "Second",
     "Millisecond",
-    "Request next boot",
+    "Enable seed clock",
     "Initial mode",
     "Reuse on full boot",
     "Preview step (ms)",
@@ -239,7 +332,7 @@ impl Editor {
             preset.initial_mode,
             tick(),
         );
-        let editor = Self {
+        Self {
             preset,
             preview,
             field: 0,
@@ -247,9 +340,7 @@ impl Editor {
             message,
             dirty: false,
             fault: false,
-        };
-        set_y_game_time_lock(&editor.preset);
-        editor
+        }
     }
 
     fn edit(&mut self, delta: i16) {
@@ -279,8 +370,7 @@ impl Editor {
             }
         }
         self.dirty = true;
-        self.message = "Edited; A saves next-boot preset";
-        // Editing a next-boot preset never changes the current preview or game.
+        self.message = "Edited; A saves preset";
     }
 
     fn update(&mut self) {
@@ -294,14 +384,8 @@ impl Editor {
             self.edit(-1);
         } else if pnp::is_just_pressed(Button::A) {
             if save_preset(self.preset) {
-                set_y_game_time_lock(&self.preset);
-                self.message = if y_game_time_lock_active() {
-                    "Saved; TEST cache lock enabled"
-                } else if self.preset.enabled && self.preset.initial_mode == Mode::Running {
-                    "Saved; test lock requires Frozen mode"
-                } else {
-                    "Saved; adapter still unavailable"
-                };
+                set_y_seed_preset(&self.preset);
+                self.message = "Preset saved";
                 self.dirty = false;
             } else {
                 self.message = "Save failed; previous preset kept";
@@ -347,15 +431,15 @@ impl Editor {
         pnp::set_print_max_len(40);
         pnp::println!("Time control - DEVELOPMENT");
         pnp::println!(
-            "Game clock: {}",
-            if y_game_time_lock_active() {
-                "TEST FROZEN (cache write)"
+            "Seed clock: {}",
+            if y_seed_clock_active() {
+                "START TIME + ELAPSED"
             } else {
-                "ORIGINAL (no adapter)"
+                "ORIGINAL"
             }
         );
         pnp::println!(
-            "Next boot{}: {}",
+            "Start time{}: {}",
             if self.dirty { "*" } else { "" },
             self.preset.target
         );
@@ -378,9 +462,8 @@ impl Editor {
         pnp::println!("L/R field; Up/Down edit");
         pnp::println!("A save; X preview freeze/run");
         pnp::println!("B step; SELECT reset; Y export log");
-        pnp::println!("Penalty: observe only; soft reset: off");
-        if y_game_time_lock_active() {
-            pnp::println!("TEST writes 0x005D45E0 every frame");
+        if crate::gen6::y_seed_hook_installed() {
+            pnp::println!("Y seed clock needs Request + Frozen");
         }
         pnp::println!("{}", self.message);
         if is_locked {
@@ -390,15 +473,7 @@ impl Editor {
 }
 
 pub fn update_and_draw(is_locked: bool) {
-    unsafe {
-        if !PLATFORM_READY {
-            let _ = host_tl_platform_init();
-            PLATFORM_READY = true;
-        }
-        if SESSION == 0 {
-            SESSION = tick();
-        }
-    }
+    ensure_platform_ready();
     // Same frame-thread ownership as the existing PokeReader menus.
     static mut EDITOR: Option<Editor> = None;
     let editor = unsafe { EDITOR.get_or_insert_with(Editor::new) };
@@ -488,6 +563,10 @@ pub unsafe extern "C" fn tl_preset_default(
 #[cfg(feature = "test_stubs")]
 mod stubs {
     #[no_mangle]
+    extern "C" fn host_tl_platform_init() -> i32 {
+        0
+    }
+    #[no_mangle]
     extern "C" fn host_tl_tick() -> u64 {
         0
     }
@@ -516,6 +595,57 @@ mod stubs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn seed_clock_uses_native_epoch_and_preserves_elapsed_time_after_saving() {
+        let hz = u64::from(TICK_HZ);
+        let mut clock = YSeedClock::new(100);
+        let mut preset = Preset::new(Y_TITLE_ID);
+        preset.enabled = true;
+        preset.target = DateTime::parse("2000-01-10T12:25:40.000").unwrap();
+        let target_ms = 822_340_000;
+        let os_ms = 3_156_495_940_000;
+        assert_eq!(clock.seed_time(100, false), None);
+        // A preset loaded on the first safe frame still uses the plugin start.
+        clock.set_preset(&preset);
+        assert_eq!(clock.seed_time(100, false), Some((target_ms, os_ms)));
+        assert_eq!(
+            clock.seed_time(100 + hz, false),
+            Some((target_ms + 1000, os_ms + 1000))
+        );
+        // A second confirmation after B, or saving in the same process, keeps the origin.
+        clock.set_preset(&preset);
+        assert_eq!(
+            clock.seed_time(100 + 2 * hz, false),
+            Some((target_ms + 2000, os_ms + 2000))
+        );
+        assert_eq!(clock.seed_time(100 + 3 * hz, true), Some((target_ms, os_ms)));
+        assert_eq!(
+            clock.seed_time(100 + 4 * hz, false),
+            Some((target_ms + 1000, os_ms + 1000))
+        );
+        preset.enabled = false;
+        clock.set_preset(&preset);
+        assert_eq!(clock.seed_time(100 + 5 * hz, false), None);
+    }
+
+    #[test]
+    fn seed_clock_counts_execution_between_pause_intervals() {
+        let hz = u64::from(TICK_HZ);
+        let mut clock = YSeedClock::new(0);
+        let mut preset = Preset::new(Y_TITLE_ID);
+        preset.enabled = true;
+        clock.set_preset(&preset);
+
+        clock.set_paused(hz, true);
+        assert_eq!(clock.seed_time(5 * hz, false).unwrap().0, 1000);
+        clock.set_paused(5 * hz, false);
+        let step_end = 5 * hz + hz / 60;
+        clock.set_paused(step_end, true);
+        assert_eq!(clock.seed_time(9 * hz, false).unwrap().0, 1016);
+        clock.set_paused(9 * hz, false);
+        assert_eq!(clock.seed_time(10 * hz, false).unwrap().0, 2016);
+    }
 
     #[test]
     fn configurator_uses_the_same_strict_parser() {
