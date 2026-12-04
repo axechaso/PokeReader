@@ -1,5 +1,30 @@
 use crate::rng;
 
+const MAX_ADVANCE_SEARCH: u32 = 999_999;
+
+/// A search against a stable snapshot that can continue in the next frame.
+pub struct AdvanceSearch<T: rng::Rng + Copy> {
+    rng: T,
+    target: Option<T::CurrentState>,
+    advances: u32,
+}
+
+impl<T: rng::Rng + Copy> Default for AdvanceSearch<T> {
+    fn default() -> Self {
+        Self {
+            rng: T::default(),
+            target: None,
+            advances: 0,
+        }
+    }
+}
+
+impl<T: rng::Rng + Copy> AdvanceSearch<T> {
+    pub fn clear(&mut self) {
+        self.target = None;
+    }
+}
+
 #[derive(Default)]
 pub struct RngWrapper<T: rng::Rng + Copy> {
     rng: T,
@@ -47,10 +72,42 @@ impl<T: rng::Rng + Copy> RngWrapper<T> {
         }
 
         // People really do go for this many advances, and even higher
-        for advances in 1..1_000_000 {
+        for advances in 1..=MAX_ADVANCE_SEARCH {
             if current_state == self.rng.next_state() {
                 self.advances += advances;
                 self.current_state = current_state;
+                return;
+            }
+        }
+    }
+
+    pub fn update_advances_bounded(
+        &mut self,
+        current_state: T::CurrentState,
+        search: &mut AdvanceSearch<T>,
+        budget: u32,
+    ) {
+        if current_state == self.current_state {
+            search.clear();
+            return;
+        }
+
+        if search.target.is_none()
+            || (search.advances == MAX_ADVANCE_SEARCH && search.target != Some(current_state))
+        {
+            search.rng = self.rng;
+            search.target = Some(current_state);
+            search.advances = 0;
+        }
+
+        let target = search.target.unwrap();
+        for _ in 0..budget.min(MAX_ADVANCE_SEARCH - search.advances) {
+            search.advances += 1;
+            if target == search.rng.next_state() {
+                self.rng = search.rng;
+                self.advances += search.advances;
+                self.current_state = target;
+                search.clear();
                 return;
             }
         }
@@ -82,6 +139,7 @@ mod test {
         assert_eq!(wrapper.advances(), 478);
     }
 
+    #[test]
     fn should_track_mt_advances() {
         let seed = 0x4fa7c9da;
         let mut rng = MT::new(seed);

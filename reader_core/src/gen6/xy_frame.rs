@@ -65,6 +65,7 @@ unsafe fn get_state() -> &'static mut PersistedState {
 
 pub fn run_xy_frame() {
     pnp::set_print_max_len(23);
+    crate::time_lock::load_y_seed_preset_on_frame();
 
     let reader = Gen6Reader::xy();
 
@@ -80,7 +81,6 @@ pub fn run_xy_frame() {
         state.memory_ready = true;
     }
 
-    crate::time_lock::flush_y_seed_time_hook_observation();
     crate::time_lock::observe_y_game_time_cache();
     state.rng.update(&reader);
 

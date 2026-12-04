@@ -83,19 +83,19 @@ macro_rules! hook_game_branch_seed_regs {
     (
       game_name = $game_name:expr,
       normal = $normal_fn:ident = $normal_address:expr,
-      arm_one = $arm_one_fn:ident = $arm_one_address:expr,
-      arm_two = $arm_two_fn:ident = $arm_two_address:expr,
+      after_seed_one = $after_seed_one_fn:ident = $after_seed_one_address:expr,
+      after_seed_two = $after_seed_two_fn:ident = $after_seed_two_address:expr,
       skip = $skip_fn:ident = $skip_address:expr,
   ) => {
         mod $normal_fn {
             #[allow(non_upper_case_globals)]
             pub(super) static mut return_addr: u32 = 0;
         }
-        mod $arm_one_fn {
+        mod $after_seed_one_fn {
             #[allow(non_upper_case_globals)]
             pub(super) static mut return_addr: u32 = 0;
         }
-        mod $arm_two_fn {
+        mod $after_seed_two_fn {
             #[allow(non_upper_case_globals)]
             pub(super) static mut return_addr: u32 = 0;
         }
@@ -108,28 +108,28 @@ macro_rules! hook_game_branch_seed_regs {
 
         unsafe {
             $normal_fn::return_addr = $crate::utils::hook_addr($normal_address, trampoline_addr);
-            $arm_one_fn::return_addr = $crate::utils::hook_addr($arm_one_address, trampoline_addr);
-            $arm_two_fn::return_addr = $crate::utils::hook_addr($arm_two_address, trampoline_addr);
+            $after_seed_one_fn::return_addr = $crate::utils::hook_addr($after_seed_one_address, trampoline_addr);
+            $after_seed_two_fn::return_addr = $crate::utils::hook_addr($after_seed_two_address, trampoline_addr);
             $skip_fn::return_addr = $crate::utils::hook_addr($skip_address, trampoline_addr);
         }
 
+        #[cfg_attr(target_os = "horizon", export_name = "pokereader_y_seed_dispatch")]
         pub unsafe extern "C" fn route_hook(stack_pointer: *mut u32) {
             let regs = core::slice::from_raw_parts_mut(stack_pointer, 15);
 
             if regs[13] == ($normal_address + 4) {
-                $normal_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
-                regs[13] = $normal_fn::return_addr;
+                regs[13] = $normal_fn(regs, $normal_fn::return_addr);
             }
-            if regs[13] == ($arm_one_address + 4) {
-                $arm_one_fn(regs, stack_pointer.add(15));
+            if regs[13] == ($after_seed_one_address + 4) {
+                $after_seed_one_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
-                regs[13] = $arm_one_fn::return_addr;
+                regs[13] = $after_seed_one_fn::return_addr;
             }
-            if regs[13] == ($arm_two_address + 4) {
-                $arm_two_fn(regs, stack_pointer.add(15));
+            if regs[13] == ($after_seed_two_address + 4) {
+                $after_seed_two_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
-                regs[13] = $arm_two_fn::return_addr;
+                regs[13] = $after_seed_two_fn::return_addr;
             }
             if regs[13] == ($skip_address + 4) {
                 let skip_original = $skip_fn(regs, stack_pointer.add(15));
@@ -142,8 +142,14 @@ macro_rules! hook_game_branch_seed_regs {
             regs.rotate_right(1);
         }
 
+        #[cfg(target_os = "horizon")]
+        extern "C" { fn pokereader_y_seed_hook_entry(); }
+        #[cfg(target_os = "horizon")]
+        let entry = pokereader_y_seed_hook_entry as u32;
+        #[cfg(not(target_os = "horizon"))]
+        let entry = route_hook as u32;
         let route_hook_addr = $crate::pnp::get_route_hook_addr();
-        $crate::pnp::write($crate::pnp::pa_from_va_ptr(route_hook_addr), &(route_hook as u32));
+        $crate::pnp::write($crate::pnp::pa_from_va_ptr(route_hook_addr), &entry);
     };
 }
 

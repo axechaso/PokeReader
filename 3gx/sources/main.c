@@ -26,6 +26,8 @@ void handle_freeze(bool isTopScreen)
         is_paused = true;
     }
 
+    bool waiting = is_paused && !isTopScreen;
+    if (waiting) y_seed_clock_pause(true);
     while (is_paused && !isTopScreen)
     {
         scan_input();
@@ -45,6 +47,7 @@ void handle_freeze(bool isTopScreen)
 
         svcSleepThread(50000000);
     }
+    if (waiting) y_seed_clock_pause(false);
 }
 
 void run_hook(u32 _1, u32 _2, u32 _3, u32 _4, u32 screenId, u32 swap, u8 *fb_a, u8 *fb_b, u32 stride, u32 format)
