@@ -22,6 +22,7 @@ See the [Chinese development guide](docs/time-lock-development.zh-CN.md) for ins
 - Start + Select: Pause game and enable manual frame advancing
 - Select: Advance one frame while paused
 - Start or A: Unpause game
+- G6 only: press Y + Down to switch pause controls. In shoulder mode, L + R pauses, R advances one frame, and L resumes.
 - SOS Menu Commands:
     - X + Right (D-Pad): Set SOS Caller slot to current Ally slot
     - X + Up/Down: Manually increment/decrement Caller slot

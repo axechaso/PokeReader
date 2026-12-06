@@ -71,3 +71,13 @@ pub fn is_pressing(io_bits: impl Into<u32>) -> bool {
     let current_keys = unsafe { bindings::get_current_keys() };
     (current_keys & io_bits.into()) != 0
 }
+
+/// Returns the G6 pause-key mode, or `None` for other titles.
+pub fn g6_pause_mode() -> Option<bool> {
+    let mode = unsafe { bindings::host_g6_pause_mode() };
+    match mode {
+        0 => Some(false),
+        1 => Some(true),
+        _ => None,
+    }
+}

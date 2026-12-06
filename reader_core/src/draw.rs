@@ -230,14 +230,21 @@ pub fn draw_pkx(pkx: &impl Pkx, pkx_type: PkxType) {
 }
 
 pub fn draw_controls_help() {
-    pnp::println!("[Start] + [Select]:");
-    pnp::println!(" - Pause Game");
+    if let Some(true) = pnp::g6_pause_mode() {
+        pnp::println!("[L] + [R]:");
+        pnp::println!(" - Pause Game");
+        pnp::println!("[L]: Resume | [R]: Frame Advance");
+        pnp::println!("[Y] + [Down]: Use Start/Select");
+    } else {
+        pnp::println!("[Start] + [Select]:");
+        pnp::println!(" - Pause Game");
+        pnp::println!("[Start]/[A]:");
+        pnp::println!(" - Unpause Game");
+        pnp::println!("[Select]:");
+        pnp::println!(" - Frame Advance");
+        pnp::println!("[Y] + [Down]: Use L/R (G6)");
+    }
     pnp::println!("");
-    pnp::println!("[Start]/[A]:");
-    pnp::println!(" - Unpause Game");
-    pnp::println!("");
-    pnp::println!("[Select]:");
-    pnp::println!(" - Frame Advance");
 }
 
 pub fn draw_misc_help() {

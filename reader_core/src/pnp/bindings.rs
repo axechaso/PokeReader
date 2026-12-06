@@ -6,6 +6,7 @@ extern "C" {
     pub fn host_set_print_max_len(max_len: u32);
     pub fn host_get_game_title_id() -> u64;
     pub fn host_game_start_ms() -> u64;
+    pub fn host_g6_pause_mode() -> i32;
     pub fn get_current_keys() -> u32;
     pub fn get_remaster_version() -> u16;
     pub fn osGetTime() -> u64;
@@ -37,6 +38,10 @@ pub mod test_stubs {
     #[no_mangle]
     pub extern "C" fn host_game_start_ms() -> u64 {
         0
+    }
+    #[no_mangle]
+    pub extern "C" fn host_g6_pause_mode() -> i32 {
+        -1
     }
     #[no_mangle]
     pub extern "C" fn get_current_keys() -> u32 {
