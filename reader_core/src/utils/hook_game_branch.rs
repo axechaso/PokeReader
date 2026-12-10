@@ -83,11 +83,16 @@ macro_rules! hook_game_branch_seed_regs {
     (
       game_name = $game_name:expr,
       normal = $normal_fn:ident = $normal_address:expr,
+      before_update = $update_fn:ident = $update_address:expr,
       after_seed_one = $after_seed_one_fn:ident = $after_seed_one_address:expr,
       after_seed_two = $after_seed_two_fn:ident = $after_seed_two_address:expr,
       skip = $skip_fn:ident = $skip_address:expr,
   ) => {
         mod $normal_fn {
+            #[allow(non_upper_case_globals)]
+            pub(super) static mut return_addr: u32 = 0;
+        }
+        mod $update_fn {
             #[allow(non_upper_case_globals)]
             pub(super) static mut return_addr: u32 = 0;
         }
@@ -108,6 +113,7 @@ macro_rules! hook_game_branch_seed_regs {
 
         unsafe {
             $normal_fn::return_addr = $crate::utils::hook_addr($normal_address, trampoline_addr);
+            $update_fn::return_addr = $crate::utils::hook_addr($update_address, trampoline_addr);
             $after_seed_one_fn::return_addr = $crate::utils::hook_addr($after_seed_one_address, trampoline_addr);
             $after_seed_two_fn::return_addr = $crate::utils::hook_addr($after_seed_two_address, trampoline_addr);
             $skip_fn::return_addr = $crate::utils::hook_addr($skip_address, trampoline_addr);
@@ -117,21 +123,22 @@ macro_rules! hook_game_branch_seed_regs {
         pub unsafe extern "C" fn route_hook(stack_pointer: *mut u32) {
             let regs = core::slice::from_raw_parts_mut(stack_pointer, 15);
 
-            if regs[13] == ($normal_address + 4) {
+            if regs[13] == ($update_address + 4) {
+                $update_fn();
+                regs[14] = regs[13];
+                regs[13] = $update_fn::return_addr;
+            } else if regs[13] == ($normal_address + 4) {
                 regs[14] = regs[13];
                 regs[13] = $normal_fn(regs, $normal_fn::return_addr);
-            }
-            if regs[13] == ($after_seed_one_address + 4) {
+            } else if regs[13] == ($after_seed_one_address + 4) {
                 $after_seed_one_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
                 regs[13] = $after_seed_one_fn::return_addr;
-            }
-            if regs[13] == ($after_seed_two_address + 4) {
+            } else if regs[13] == ($after_seed_two_address + 4) {
                 $after_seed_two_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
                 regs[13] = $after_seed_two_fn::return_addr;
-            }
-            if regs[13] == ($skip_address + 4) {
+            } else if regs[13] == ($skip_address + 4) {
                 let skip_original = $skip_fn(regs, stack_pointer.add(15));
                 regs[14] = regs[13];
                 if !skip_original {

@@ -36,7 +36,11 @@ pub fn draw_mt(rng: &Gen6Rng) {
 
 pub fn draw_rng(reader: &Gen6Reader, rng: &Gen6Rng) {
     draw_mt(rng);
-    pnp::println!("");
+    if let Some(frame) = crate::time_lock::last_y_confirm_frame() {
+        pnp::println!("Used frame: {}", frame);
+    } else {
+        pnp::println!("");
+    }
     draw_tinymt(reader, rng);
     pnp::println!("");
     pnp::println!("Save var: {:08X}", reader.seed_save_variable());

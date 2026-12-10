@@ -11,44 +11,11 @@
 #include "hid.h"
 #include "memmem.h"
 #include "time_lock.h"
+#include "pause_controls.h"
 
 static Handle thread;
 static Handle memLayoutChanged;
 static u8 stack[0x1000] __attribute__((aligned(8)));
-static bool is_paused = false;
-
-void handle_freeze(bool isTopScreen)
-{
-    u64 masked_title_id = get_title_id() & 0xfff000;
-    bool is_gen_2 = masked_title_id == 0x172000 || masked_title_id == 0x173000;
-    if (host_is_just_pressed(KEY_START | KEY_SELECT) || (is_gen_2 && host_is_just_pressed(KEY_L | KEY_R)))
-    {
-        is_paused = true;
-    }
-
-    bool waiting = is_paused && !isTopScreen;
-    if (waiting) y_seed_clock_pause(true);
-    while (is_paused && !isTopScreen)
-    {
-        scan_input();
-
-        u32 just_pressed = host_just_pressed();
-
-        if (just_pressed & (KEY_SELECT | KEY_L))
-        {
-            break;
-        }
-
-        if (just_pressed & (KEY_A | KEY_START | KEY_R))
-        {
-            is_paused = false;
-            break;
-        }
-
-        svcSleepThread(50000000);
-    }
-    if (waiting) y_seed_clock_pause(false);
-}
 
 void run_hook(u32 _1, u32 _2, u32 _3, u32 _4, u32 screenId, u32 swap, u8 *fb_a, u8 *fb_b, u32 stride, u32 format)
 {
@@ -56,6 +23,7 @@ void run_hook(u32 _1, u32 _2, u32 _3, u32 _4, u32 screenId, u32 swap, u8 *fb_a, 
     if (isTopScreen)
     {
         scan_input();
+        sample_pause_controls();
         run_frame();
         draw_to_screen(screenId, fb_a, stride, format);
     }
@@ -67,7 +35,7 @@ void run_hook(u32 _1, u32 _2, u32 _3, u32 _4, u32 screenId, u32 swap, u8 *fb_a, 
         svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)fb_b, SCREEN_WIDTH * SCREEN_HEIGHT);
     }
 
-    handle_freeze(isTopScreen);
+    if (!isTopScreen) wait_if_paused();
 }
 
 Result map_input_hook(u32 memblock_handle, u32 addr, u32 _r2, u32 _r3, u32 _r4, u32 _r5)
@@ -199,6 +167,7 @@ void main(void)
     map_input_memory_block_pa[0x2] = (u32)map_input_memory_block + (0x4 * 0x4); // set return address
     map_input_memory_block_pa[0x3] = (u32)map_input_hook;                       // set jump address
 
+    init_pause_controls(get_title_id());
     initialize();
     svcInvalidateEntireInstructionCache();
 }
