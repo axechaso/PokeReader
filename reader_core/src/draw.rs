@@ -230,11 +230,15 @@ pub fn draw_pkx(pkx: &impl Pkx, pkx_type: PkxType) {
 }
 
 pub fn draw_controls_help() {
-    if let Some(true) = pnp::g6_pause_mode() {
-        pnp::println!("[L] + [R]:");
-        pnp::println!(" - Pause Game");
-        pnp::println!("[L]: Resume | [R]: Frame Advance");
-        pnp::println!("[Y] + [Down]: Use Start/Select");
+    let mode = pnp::g6_pause_mode();
+    if mode == Some(true) {
+        pnp::println!("L+R: Pause");
+        pnp::println!("L: Resume   R: Step");
+        if crate::gen6::y_seed_hook_installed() {
+            pnp::println!("A+L: Confirm & run");
+            pnp::println!("A+R: Confirm & step");
+        }
+        pnp::println!("Y+Down: Start/Select");
     } else {
         pnp::println!("[Start] + [Select]:");
         pnp::println!(" - Pause Game");
@@ -242,7 +246,9 @@ pub fn draw_controls_help() {
         pnp::println!(" - Unpause Game");
         pnp::println!("[Select]:");
         pnp::println!(" - Frame Advance");
-        pnp::println!("[Y] + [Down]: Use L/R (G6)");
+        if mode == Some(false) {
+            pnp::println!("Y+Down: Use L/R");
+        }
     }
     pnp::println!("");
 }
@@ -279,5 +285,9 @@ pub fn draw_header<T: Eq>(main_menu: T, current_view: T, is_locked: bool) {
         pnp::println!("<- Back / Lock X+Y");
     }
 
-    pnp::println!("");
+    if crate::gen6::y_seed_hook_installed() && pnp::g6_pause_mode() == Some(true) {
+        pnp::println!("Seed frame: {}", crate::time_lock::y_seed_frame());
+    } else {
+        pnp::println!("");
+    }
 }

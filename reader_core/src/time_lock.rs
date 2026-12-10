@@ -2,7 +2,7 @@
 use crate::pnp::{self, Button};
 use alloc::{format, string::String};
 use core::fmt::Write;
-use core::sync::atomic::{AtomicBool, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use time_lock_core::{
     clock::{Clock, Mode},
     date::{from_1900_ms, to_1900_ms, DateTime},
@@ -41,8 +41,8 @@ static mut TRACE: Trace<TRACE_CAPACITY> = Trace::new();
 static mut SESSION: u64 = 0;
 static PLATFORM_READY: AtomicBool = AtomicBool::new(false);
 static mut LAST_Y_GAME_TIME_CACHE: u64 = u64::MAX;
-static Y_BOOT_READ_SEEN: AtomicBool = AtomicBool::new(false);
-static mut Y_SEED_CLOCK: YSeedClock = YSeedClock::new(0);
+static Y_FRAMES: YFrames = YFrames::new();
+static mut Y_SEED_CLOCK: YSeedClock = YSeedClock { target_ms: None };
 
 const Y_TITLE_ID: u64 = 0x0004000000055E00;
 const Y_GAME_TIME_CACHE: u32 = 0x005D45E0;
@@ -91,34 +91,68 @@ fn y_title_loaded() -> bool {
     pnp::title_id() == Y_TITLE_ID && matches!(crate::title::loaded_title(), Ok(crate::title::LoadedTitle::Y))
 }
 
+const NO_FRAME: u32 = u32::MAX;
+const LOGIC_HZ: i64 = 60;
+// Discard an A press that skipped an intro or was ignored at the title.
+const CONFIRM_WINDOW: u32 = 3 * LOGIC_HZ as u32;
+
+struct YFrames {
+    current: AtomicU32,
+    selected: AtomicU32,
+    last_confirm: AtomicU32,
+}
+
+impl YFrames {
+    const fn new() -> Self {
+        Self {
+            current: AtomicU32::new(0),
+            selected: AtomicU32::new(NO_FRAME),
+            last_confirm: AtomicU32::new(NO_FRAME),
+        }
+    }
+
+    fn advance(&self, confirm: bool) {
+        let frame = self.current.fetch_add(1, Ordering::Relaxed);
+        if confirm {
+            // Only an explicit paused A+R or A+L selects an input frame.
+            self.selected.store(frame, Ordering::Release);
+        }
+    }
+
+    fn take_seed_frame(&self, is_boot: bool) -> u32 {
+        let selected = self.selected.swap(NO_FRAME, Ordering::AcqRel);
+        self.last_confirm.store(NO_FRAME, Ordering::Relaxed);
+        if is_boot {
+            self.current.store(0, Ordering::Relaxed);
+            return 0;
+        }
+        let now = self.current.load(Ordering::Relaxed);
+        if selected != NO_FRAME && now.wrapping_sub(selected) <= CONFIRM_WINDOW {
+            selected
+        } else {
+            now
+        }
+    }
+}
+
+pub fn y_seed_frame() -> u32 {
+    Y_FRAMES.current.load(Ordering::Relaxed)
+}
+
+pub fn advance_y_seed_frame(confirm: bool) {
+    Y_FRAMES.advance(confirm);
+}
+
+pub fn last_y_confirm_frame() -> Option<u32> {
+    let frame = Y_FRAMES.last_confirm.load(Ordering::Relaxed);
+    (frame != NO_FRAME).then_some(frame)
+}
+
 struct YSeedClock {
-    origin_tick: u64,
-    paused_at: Option<u64>,
-    excluded_ticks: u64,
     target_ms: Option<i64>,
 }
 
 impl YSeedClock {
-    const fn new(tick: u64) -> Self {
-        Self {
-            origin_tick: tick,
-            paused_at: None,
-            excluded_ticks: 0,
-            target_ms: None,
-        }
-    }
-
-    fn set_paused(&mut self, now: u64, paused: bool) {
-        match (self.paused_at, paused) {
-            (None, true) => self.paused_at = Some(now),
-            (Some(start), false) => {
-                self.excluded_ticks += now.saturating_sub(start);
-                self.paused_at = None;
-            }
-            _ => {}
-        }
-    }
-
     fn set_preset(&mut self, preset: &Preset) {
         self.target_ms = if preset.enabled && preset.initial_mode == Mode::Frozen {
             preset.target.to_epoch_ms().ok()
@@ -127,16 +161,9 @@ impl YSeedClock {
         };
     }
 
-    fn seed_time(&mut self, now: u64, restart: bool) -> Option<(i64, u64)> {
-        let active_tick = self.paused_at.unwrap_or(now).checked_sub(self.excluded_ticks)?;
-        if restart {
-            self.origin_tick = active_tick;
-        }
-        let mut clock = Clock::new(TICK_HZ).ok()?;
-        clock
-            .start_session(self.target_ms?, Mode::Running, self.origin_tick)
-            .ok()?;
-        let game_ms = clock.read(active_tick).ok()?;
+    fn seed_time(&self, frame: u32) -> Option<(i64, u64)> {
+        // Convert the entire count once so fractional milliseconds never drift.
+        let game_ms = self.target_ms?.checked_add(i64::from(frame) * 1000 / LOGIC_HZ)?;
         Some((game_ms, to_1900_ms(game_ms).ok()? as u64))
     }
 }
@@ -147,11 +174,6 @@ fn ensure_platform_ready() -> bool {
         PLATFORM_READY.store(true, Ordering::Release);
     }
     PLATFORM_READY.load(Ordering::Acquire)
-}
-
-pub fn start_y_seed_clock() {
-    // Game threads have not started yet. Record the origin without opening SD.
-    unsafe { Y_SEED_CLOCK = YSeedClock::new(tick()) };
 }
 
 fn set_y_seed_preset(preset: &Preset) {
@@ -170,22 +192,15 @@ pub fn load_y_seed_preset_on_frame() {
     }
 }
 
-#[no_mangle]
-pub extern "C" fn y_seed_clock_pause(paused: bool) {
-    if crate::gen6::y_seed_hook_installed() && PLATFORM_READY.load(Ordering::Acquire) {
-        let _guard = Guard::lock();
-        unsafe { Y_SEED_CLOCK.set_paused(tick(), paused) };
-    }
-}
-
 pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
-    let restart = is_boot && Y_BOOT_READ_SEEN.swap(true, Ordering::Relaxed);
+    // A cold boot may precede the first safe SD read. Still reset the frame origin.
+    let frame = Y_FRAMES.take_seed_frame(is_boot);
     if !PLATFORM_READY.load(Ordering::Acquire) {
         return false;
     }
     let time = {
         let _guard = Guard::lock();
-        unsafe { Y_SEED_CLOCK.seed_time(tick(), restart) }
+        unsafe { Y_SEED_CLOCK.seed_time(frame) }
     };
     let Some((game_ms, os_ms)) = time else {
         return false;
@@ -193,7 +208,10 @@ pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
     // The game's CFG calendar correction follows this native r0:r1 return.
     regs[0] = os_ms as u32;
     regs[1] = (os_ms >> 32) as u32;
-    observe(Event::SeedTimeHook, game_ms, 1);
+    if !is_boot {
+        Y_FRAMES.last_confirm.store(frame, Ordering::Relaxed);
+    }
+    observe(Event::SeedTimeHook, game_ms, u64::from(frame));
     true
 }
 
@@ -282,7 +300,7 @@ fn export_trace() -> bool {
         }
     };
     let clock_mode = if y_seed_clock_active() {
-        "y-seed-elapsed"
+        "y-seed-frames"
     } else {
         "original"
     };
@@ -433,7 +451,7 @@ impl Editor {
         pnp::println!(
             "Seed clock: {}",
             if y_seed_clock_active() {
-                "START TIME + ELAPSED"
+                "START TIME + FRAMES"
             } else {
                 "ORIGINAL"
             }
@@ -597,54 +615,76 @@ mod tests {
     use super::*;
 
     #[test]
-    fn seed_clock_uses_native_epoch_and_preserves_elapsed_time_after_saving() {
-        let hz = u64::from(TICK_HZ);
-        let mut clock = YSeedClock::new(100);
+    fn seed_clock_uses_native_epoch_and_total_frame_count() {
+        let mut clock = YSeedClock { target_ms: None };
         let mut preset = Preset::new(Y_TITLE_ID);
         preset.enabled = true;
         preset.target = DateTime::parse("2000-01-10T12:25:40.000").unwrap();
-        let target_ms = 822_340_000;
-        let os_ms = 3_156_495_940_000;
-        assert_eq!(clock.seed_time(100, false), None);
-        // A preset loaded on the first safe frame still uses the plugin start.
+        assert_eq!(clock.seed_time(395), None);
         clock.set_preset(&preset);
-        assert_eq!(clock.seed_time(100, false), Some((target_ms, os_ms)));
-        assert_eq!(
-            clock.seed_time(100 + hz, false),
-            Some((target_ms + 1000, os_ms + 1000))
-        );
-        // A second confirmation after B, or saving in the same process, keeps the origin.
+        for (frame, delta) in [
+            (0, 0),
+            (1, 16),
+            (60, 1000),
+            (394, 6566),
+            (395, 6583),
+            (396, 6600),
+            (216_000, 3_600_000),
+        ] {
+            assert_eq!(
+                clock.seed_time(frame),
+                Some((822_340_000 + delta, 3_156_495_940_000 + delta as u64))
+            );
+        }
+        preset.initial_mode = Mode::Running;
         clock.set_preset(&preset);
-        assert_eq!(
-            clock.seed_time(100 + 2 * hz, false),
-            Some((target_ms + 2000, os_ms + 2000))
-        );
-        assert_eq!(clock.seed_time(100 + 3 * hz, true), Some((target_ms, os_ms)));
-        assert_eq!(
-            clock.seed_time(100 + 4 * hz, false),
-            Some((target_ms + 1000, os_ms + 1000))
-        );
+        assert_eq!(clock.seed_time(395), None);
+        preset.initial_mode = Mode::Frozen;
         preset.enabled = false;
         clock.set_preset(&preset);
-        assert_eq!(clock.seed_time(100 + 5 * hz, false), None);
+        assert_eq!(clock.seed_time(395), None);
+        preset.enabled = true;
+        preset.target = DateTime::parse("2099-12-31T23:59:59.999").unwrap();
+        clock.set_preset(&preset);
+        assert_eq!(clock.seed_time(1), None);
     }
 
     #[test]
-    fn seed_clock_counts_execution_between_pause_intervals() {
-        let hz = u64::from(TICK_HZ);
-        let mut clock = YSeedClock::new(0);
-        let mut preset = Preset::new(Y_TITLE_ID);
-        preset.enabled = true;
-        clock.set_preset(&preset);
+    fn frame_395_repeats_after_boot_despite_different_transition_lengths() {
+        let frames = YFrames::new();
+        let clock = YSeedClock {
+            target_ms: Some(822_340_000),
+        };
+        for delay in [0, 1, 7, 17, 90] {
+            assert_eq!(frames.take_seed_frame(true), 0);
+            for _ in 0..395 {
+                frames.advance(false);
+            }
+            frames.advance(true);
+            for _ in 0..delay {
+                frames.advance(false);
+            }
+            let selected = frames.take_seed_frame(false);
+            assert_eq!(selected, 395);
+            assert_eq!(clock.seed_time(selected).unwrap().0, 822_346_583);
+            // B to title continues the live clock; no stale selection on re-entry.
+            frames.advance(false);
+            assert_eq!(frames.take_seed_frame(false), 397 + delay);
+        }
+    }
 
-        clock.set_paused(hz, true);
-        assert_eq!(clock.seed_time(5 * hz, false).unwrap().0, 1000);
-        clock.set_paused(5 * hz, false);
-        let step_end = 5 * hz + hz / 60;
-        clock.set_paused(step_end, true);
-        assert_eq!(clock.seed_time(9 * hz, false).unwrap().0, 1016);
-        clock.set_paused(9 * hz, false);
-        assert_eq!(clock.seed_time(10 * hz, false).unwrap().0, 2016);
+    #[test]
+    fn expired_selection_and_soft_reset_cannot_replay_an_old_frame() {
+        let frames = YFrames::new();
+        frames.advance(true);
+        for _ in 0..CONFIRM_WINDOW {
+            frames.advance(false);
+        }
+        assert_eq!(frames.take_seed_frame(false), CONFIRM_WINDOW + 1);
+        frames.advance(true);
+        assert_eq!(frames.take_seed_frame(true), 0);
+        frames.advance(false);
+        assert_eq!(frames.take_seed_frame(false), 1);
     }
 
     #[test]

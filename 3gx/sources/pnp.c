@@ -10,6 +10,8 @@
 #include "common.h"
 #include "title_info.h"
 #include "hid.h"
+#include "pause_controls.h"
+#include "y_seed_frame.h"
 
 const u32 default_print_x = 8;
 const u32 default_print_y = 10;
@@ -39,6 +41,12 @@ void reset_print()
 
 void draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
 {
+  if (screenId == 0 && y_logic_shoulder_mode())
+  {
+    const bool seed_line = buffer_index >= 2 && print_x == 8 && print_y == 10;
+    y_seed_frame_save(framebuffer, stride, format, seed_line ? print_buffer[1] : NULL,
+                      print_buffer_color[1]);
+  }
   if (buffer_index == 0)
   {
     return;

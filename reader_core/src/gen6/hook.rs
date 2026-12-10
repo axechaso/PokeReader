@@ -2,6 +2,7 @@ use crate::{pnp, utils};
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 const Y_TITLE_ID: u64 = 0x0004000000055e00;
+const Y_BEFORE_UPDATE: u32 = 0x106714;
 const Y_BOOT_SEED_CALL: u32 = 0x1083d4;
 const Y_SAVE_SEED_CALL: u32 = 0x1d4084;
 const Y_SEED_TIME_CALL: u32 = 0x10da38;
@@ -11,7 +12,18 @@ const Y_AFTER_BOOT_SEED: u32 = 0x1083e8;
 const Y_AFTER_SAVE_SEED: u32 = 0x1d4090;
 const Y_TINYMT_CALL: u32 = 0x11e880;
 const Y_TINYMT_INIT: usize = 0x125554;
+#[cfg(target_os = "horizon")]
+extern "C" {
+    fn enable_y_logic_pause();
+    fn y_before_update(frame: u32) -> bool;
+}
+
 const Y_HOOK_SIGNATURE: &[(u32, u32)] = &[
+    (0x106710, 0xe59a0020), // main loop head
+    (Y_BEFORE_UPDATE, 0xeb002e7b), // bl 0x112108, before input
+    (0x106754, 0xe59a0010),
+    (0x10675c, 0xeb004e08), // unconditional MT draw, even if rendering is skipped
+    (0x1068f0, 0xeaffff86), // back to the loop head
     (Y_BOOT_SEED_CALL, 0xeb001594),
     (Y_SAVE_SEED_CALL, 0xebfce668),
     (0x10da2c, 0xe92d4ff1), // push {r0,r4-r11,lr}
@@ -52,21 +64,34 @@ pub fn init_xy() {
 
     utils::hook_gen6_mt_seed(0x1254f8);
     if use_y_seed_hook {
-        crate::time_lock::start_y_seed_clock();
         utils::hook_game_branch_seed_regs! {
             game_name = xy,
             normal = y_tinymt_init_target = Y_TINYMT_CALL,
+            before_update = before_update_hook = Y_BEFORE_UPDATE,
             after_seed_one = after_initial_seed_hook = Y_AFTER_BOOT_SEED,
             after_seed_two = after_save_seed_hook = Y_AFTER_SAVE_SEED,
             skip = os_time_hook = Y_OS_TIME_CALL,
         }
         Y_SEED_HOOK_INSTALLED.store(true, Ordering::Release);
+        #[cfg(target_os = "horizon")]
+        unsafe {
+            enable_y_logic_pause();
+        }
     } else {
         utils::hook_game_branch! {
             game_name = xy,
             init_tinymt_hook = 0x11e880,
         }
     }
+}
+
+fn before_update_hook() {
+    // Do not hold the clock/trace lock while a user waits for input.
+    #[cfg(target_os = "horizon")]
+    let confirm = unsafe { y_before_update(crate::time_lock::y_seed_frame()) };
+    #[cfg(not(target_os = "horizon"))]
+    let confirm = false;
+    crate::time_lock::advance_y_seed_frame(confirm);
 }
 
 pub fn y_seed_hook_installed() -> bool {
