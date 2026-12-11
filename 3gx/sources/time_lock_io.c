@@ -1,9 +1,13 @@
 #include "time_lock.h"
-#include <stdio.h>
 #include <string.h>
 
 #define TL_DIR "/3ds/PokeReader/time-lock"
 #define TL_MAX_PRESET 512
+#define PRESET_PREFIX TL_DIR "/"
+#define LOG_PREFIX TL_DIR "/logs/"
+
+enum { HEX_WIDTH = 16 };
+typedef char PresetPath[sizeof(PRESET_PREFIX) - 1 + HEX_WIDTH + sizeof(".ini")];
 
 static Handle state_mutex;
 static bool state_mutex_ready;
@@ -35,9 +39,24 @@ static void close_sd(FS_Archive archive)
     fsExit();
 }
 
-static void preset_path(char *out, size_t size, u64 title, const char *suffix)
+// No variadic formatting on the early loader or game callback stacks.
+// Each ID occupies exactly 16 uppercase digits, including leading zeroes.
+static char *append_hex64(char *out, u64 value)
 {
-    snprintf(out, size, TL_DIR "/%016llX.%s", (unsigned long long)title, suffix);
+    static const char digits[] = "0123456789ABCDEF";
+    for (unsigned i = HEX_WIDTH; i > 0; --i) {
+        out[i - 1] = digits[value & 15];
+        value >>= 4;
+    }
+    return out + HEX_WIDTH;
+}
+
+static void preset_path(PresetPath out, u64 title, const char suffix[4])
+{
+    memcpy(out, PRESET_PREFIX, sizeof(PRESET_PREFIX) - 1);
+    char *end = append_hex64(out + sizeof(PRESET_PREFIX) - 1, title);
+    *end++ = '.';
+    memcpy(end, suffix, 4); // three-letter extension and terminator
 }
 
 // Returns 0 for absent, -1 for errors (including empty/oversized files).
@@ -86,8 +105,8 @@ s32 host_tl_load(u64 title, u32 backup, u8 *out, u32 capacity)
     if (!out || capacity > TL_MAX_PRESET || backup > 1) return -1;
     FS_Archive archive;
     if (R_FAILED(open_sd(&archive))) return -1;
-    char path[100];
-    preset_path(path, sizeof(path), title, backup ? "bak" : "ini");
+    PresetPath path;
+    preset_path(path, title, backup ? "bak" : "ini");
     s32 count = read_file(archive, path, out, capacity);
     close_sd(archive);
     return count;
@@ -102,10 +121,10 @@ s32 host_tl_save(u64 title, const u8 *bytes, u32 length)
     FS_Archive archive;
     if (R_FAILED(open_sd(&archive))) return -1;
     make_directories(archive);
-    char primary[100], temporary[100], backup[100];
-    preset_path(primary, sizeof(primary), title, "ini");
-    preset_path(temporary, sizeof(temporary), title, "tmp");
-    preset_path(backup, sizeof(backup), title, "bak");
+    PresetPath primary, temporary, backup;
+    preset_path(primary, title, "ini");
+    preset_path(temporary, title, "tmp");
+    preset_path(backup, title, "bak");
     Result result = write_file(archive, temporary, bytes, length);
     if (R_SUCCEEDED(result)) {
         s32 count = read_file(archive, temporary, verify, sizeof(verify));
@@ -137,9 +156,11 @@ s32 host_tl_export(u64 title, u64 session, const u8 *bytes, u32 length)
     FS_Archive archive;
     if (R_FAILED(open_sd(&archive))) return -1;
     make_directories(archive);
-    char path[140];
-    snprintf(path, sizeof(path), TL_DIR "/logs/%016llX-%016llX.csv",
-        (unsigned long long)title, (unsigned long long)session);
+    char path[sizeof(LOG_PREFIX) - 1 + HEX_WIDTH * 2 + 1 + sizeof(".csv")] = LOG_PREFIX;
+    char *end = append_hex64(path + sizeof(LOG_PREFIX) - 1, title);
+    *end++ = '-';
+    end = append_hex64(end, session);
+    memcpy(end, ".csv", sizeof(".csv"));
     Result result = write_file(archive, path, bytes, length);
     close_sd(archive);
     return R_SUCCEEDED(result) ? 0 : -1;

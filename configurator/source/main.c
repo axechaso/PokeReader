@@ -67,7 +67,7 @@ int main(void)
             if (count > 0) { memcpy(preset, edited, count); length = count; dirty = true; message = "Edited; A saves"; }
             else message = "Invalid date/range; unchanged";
         } else if ((keys & KEY_A) && length > 0) {
-            if (host_tl_save(titles[selected], preset, length) == 0) { dirty = false; message = "Saved. Clock adapter is unverified."; }
+            if (host_tl_save(titles[selected], preset, length) == 0) { dirty = false; message = "Saved for PokeReader."; }
             else message = "Save failed. Previous preset retained.";
         }
         top_screen.frameBuffer = (u16 *)gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
@@ -75,7 +75,7 @@ int main(void)
         consoleClear();
         printf("PokeReader Time - DEV\n\n");
         printf("Game: %s%s\n", names[selected], dirty ? " *" : "");
-        printf("Clock adapter: UNVERIFIED\nNo system-clock changes.\n\n");
+        printf("No system-clock changes.\n");
         if (length > 0) { preset[length] = 0; printf("%s\n", preset); }
         printf("Field: %s\n\n", fields[field]);
         printf("Left/Right: game  L/R: field\nUp/Down: edit     A: save\nB: reload         START: exit\n\n%s\n", message);

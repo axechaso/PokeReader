@@ -8,6 +8,7 @@ pub enum Event {
     PreviewCommand,
     ClockFault,
     GameTimeCache,
+    Gen7SeedOverride,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

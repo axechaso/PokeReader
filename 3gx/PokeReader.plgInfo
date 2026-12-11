@@ -28,7 +28,7 @@ Summary: RNG reader and time-control development tools
 Description: |
   Read Pokemon from 3ds titles
   Time preview, preset editor and seed diagnostics.
-  No verified game clock adapter is included.
+  Includes Gen 7 Time Finder seed control and Pokemon Y update 5 seed timing.
 
 Compatibility: Any
 MemorySize: 5MiB
