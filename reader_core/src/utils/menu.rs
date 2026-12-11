@@ -1,4 +1,9 @@
-use crate::{draw::draw_version, pnp, pnp::Button, utils::CircularCounter};
+use crate::{
+    draw::{draw_version, ACCENT, WHITE},
+    pnp,
+    pnp::Button,
+    utils::CircularCounter,
+};
 
 pub struct MenuOption<Value> {
     label: &'static str,
@@ -39,17 +44,14 @@ impl<Value: Copy> Menu<Value> {
         }
     }
 
-    fn cursor_str(&self, index: usize) -> &str {
-        if self.counter.value() == index {
-            ">"
-        } else {
-            " "
-        }
-    }
-
     pub fn draw(&self) {
         for (index, option) in self.options.iter().enumerate() {
-            pnp::println!("{} {}", self.cursor_str(index + 1), option.label);
+            let (cursor, color) = if self.counter.value() == index + 1 {
+                (">", ACCENT)
+            } else {
+                (" ", WHITE)
+            };
+            pnp::println!(color = color, "{} {}", cursor, option.label);
         }
         pnp::println!("");
         draw_version();

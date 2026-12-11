@@ -17,6 +17,7 @@ mod time_lock;
 mod title;
 mod transporter;
 mod utils;
+mod zh_names;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const GIT_HASH: &str = env!("GIT_HASH");
@@ -95,24 +96,23 @@ pub extern "C" fn run_frame() {
             debug_info,
             is_citra,
         }) => {
-            pnp::println!("Unsupported game update!");
+            pnp::println!(color = draw::ACCENT, "暂不支持此游戏版本");
             pnp::println!("");
-            pnp::println!("Please update your game");
-            pnp::println!("for PokeReader to run");
+            pnp::println!("请更新游戏后再使用 PokeReader");
             pnp::println!("");
-            pnp::println!("Detected info:");
+            pnp::println!("检测信息");
             pnp::println!(
-                "Playing on {}",
+                "运行环境 {}",
                 match is_citra {
                     true => "Citra",
-                    false => "Real hardware",
+                    false => "实机",
                 }
             );
-            pnp::println!("Update ver {}", remaster_version);
-            pnp::println!("Debug: {}", debug_info.as_deref().unwrap_or_default());
+            pnp::println!("更新编号 {}", remaster_version);
+            pnp::println!("诊断 {}", debug_info.as_deref().unwrap_or("无"));
             pnp::println!("");
-            pnp::println!("PokeReader version:");
-            pnp::println!("{} {}", VERSION, GIT_HASH);
+            pnp::println!("PokeReader 版本");
+            pnp::println!("{} {}", VERSION, GIT_HASH.trim_end());
         }
         Err(TitleError::InvalidTitle) => {}
     }

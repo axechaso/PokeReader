@@ -1,4 +1,5 @@
 //! Development UI, cache diagnostics, and the Pokémon Y seed clock.
+use crate::draw::{yes_no, ACCENT, SEED_COLOR};
 use crate::pnp::{self, Button};
 use alloc::{format, string::String};
 use core::fmt::Write;
@@ -255,9 +256,9 @@ fn load_preset(title: u64) -> (Preset, &'static str) {
                 return (
                     preset,
                     if backup == 0 {
-                        "Preset loaded"
+                        "已载入预设"
                     } else {
-                        "Recovered backup; save to repair"
+                        "已载入备份  按 A 保存修复"
                     },
                 );
             }
@@ -274,9 +275,9 @@ fn load_preset(title: u64) -> (Preset, &'static str) {
     (
         preset,
         if had_error {
-            "Preset invalid/read failed; disabled"
+            "预设无效或读取失败  计时关闭"
         } else {
-            "New preset (not saved)"
+            "新预设尚未保存"
         },
     )
 }
@@ -317,19 +318,27 @@ fn export_trace() -> bool {
 }
 
 const FIELDS: [&str; 11] = [
-    "Year",
-    "Month",
-    "Day",
-    "Hour",
-    "Minute",
-    "Second",
-    "Millisecond",
-    "Enable seed clock",
-    "Initial mode",
-    "Reuse on full boot",
-    "Preview step (ms)",
+    "年",
+    "月",
+    "日",
+    "时",
+    "分",
+    "秒",
+    "毫秒",
+    "启用 seed 计时",
+    "初始模式",
+    "冷启动重用预设",
+    "预览步长",
 ];
 const STEPS: [i64; 6] = [-60_000, -1000, -1, 1, 1000, 60_000];
+
+fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Disabled => "关闭",
+        Mode::Frozen => "冻结",
+        Mode::Running => "运行",
+    }
+}
 
 struct Editor {
     preset: Preset,
@@ -366,7 +375,7 @@ impl Editor {
             match self.preset.target.edit(self.field, delta) {
                 Ok(target) => self.preset.target = target,
                 Err(_) => {
-                    self.message = "Invalid date/range; unchanged";
+                    self.message = "日期无效或超出范围";
                     return;
                 }
             }
@@ -388,7 +397,7 @@ impl Editor {
             }
         }
         self.dirty = true;
-        self.message = "Edited; A saves preset";
+        self.message = "预设已修改  按 A 保存";
     }
 
     fn update(&mut self) {
@@ -403,10 +412,10 @@ impl Editor {
         } else if pnp::is_just_pressed(Button::A) {
             if save_preset(self.preset) {
                 set_y_seed_preset(&self.preset);
-                self.message = "Preset saved";
+                self.message = "预设已保存";
                 self.dirty = false;
             } else {
-                self.message = "Save failed; previous preset kept";
+                self.message = "保存失败  已保留旧预设";
             }
         } else if pnp::is_just_pressed(Button::X) {
             let result = if self.fault {
@@ -417,16 +426,16 @@ impl Editor {
                 self.preview.freeze(tick())
             };
             self.message = if result.is_ok() {
-                "Preview only; game unchanged"
+                "已切换预览模式"
             } else {
-                "Clock fault; SELECT resets preview"
+                "预览异常  按 SELECT 重置"
             };
             observe(Event::PreviewCommand, -1, 0);
         } else if pnp::is_just_pressed(Button::B) {
             self.message = if self.preview.step(STEPS[self.step]).is_ok() {
-                "Preview step applied"
+                "预览已步进"
             } else {
-                "Step rejected; freeze preview first"
+                "请先冻结预览再步进"
             };
         } else if pnp::is_just_pressed(Button::Select) {
             let result = self.preview.start_session(
@@ -435,57 +444,58 @@ impl Editor {
                 tick(),
             );
             self.fault = result.is_err();
-            self.message = "Preview reset; game unchanged";
+            self.message = "预览已重置";
         } else if pnp::is_just_pressed(Button::Y) {
             self.message = if export_trace() {
-                "Log exported to time-lock/logs"
+                "日志已导出到 time-lock/logs"
             } else {
-                "Log export failed"
+                "日志导出失败"
             };
         }
     }
 
     fn draw(&mut self, is_locked: bool) {
         pnp::set_print_max_len(40);
-        pnp::println!("Time control - DEVELOPMENT");
+        pnp::println!(color = ACCENT, "时间控制");
         pnp::println!(
-            "Seed clock: {}",
+            "seed 计时 {}",
             if y_seed_clock_active() {
-                "START TIME + FRAMES"
+                "启动时间 + 计时帧"
             } else {
-                "ORIGINAL"
+                "游戏原时钟"
             }
         );
         pnp::println!(
-            "Start time{}: {}",
+            color = SEED_COLOR,
+            "启动时间{} {}",
             if self.dirty { "*" } else { "" },
             self.preset.target
         );
         pnp::println!(
-            "Request:{}  {:?}  Reuse:{}",
-            self.preset.enabled,
-            self.preset.initial_mode,
-            self.preset.reuse
+            "启用 {}  模式 {}  重用 {}",
+            yes_no(self.preset.enabled),
+            mode_name(self.preset.initial_mode),
+            yes_no(self.preset.reuse)
         );
         let now = self.preview.read(tick());
         match now.and_then(|ms| DateTime::from_epoch_ms(ms).map_err(Into::into)) {
-            Ok(date) if !self.fault => pnp::println!("Preview {:?}: {}", self.preview.mode(), date),
+            Ok(date) if !self.fault => pnp::println!("预览 {} {}", mode_name(self.preview.mode()), date),
             _ => {
                 self.fault = true;
-                pnp::println!("Preview clock fault: SELECT to reset");
+                pnp::println!("预览异常  按 SELECT 重置");
             }
         }
-        pnp::println!("Field: {}", FIELDS[self.field]);
-        pnp::println!("Step: {:+} ms (preview)", STEPS[self.step]);
-        pnp::println!("L/R field; Up/Down edit");
-        pnp::println!("A save; X preview freeze/run");
-        pnp::println!("B step; SELECT reset; Y export log");
+        pnp::println!(color = ACCENT, "编辑 {}", FIELDS[self.field]);
+        pnp::println!("预览步长 {:+} ms", STEPS[self.step]);
+        pnp::println!("L/R 切换项目  上/下调整");
+        pnp::println!("A 保存  X 切换预览模式");
+        pnp::println!("B 步进  SELECT 重置  Y 导出日志");
         if crate::gen6::y_seed_hook_installed() {
-            pnp::println!("Y seed clock needs Request + Frozen");
+            pnp::println!("Y 的 seed 计时需启用并选冻结");
         }
         pnp::println!("{}", self.message);
         if is_locked {
-            pnp::println!("Inputs locked (X+Y to unlock)");
+            pnp::println!("菜单已锁定  按 X+Y 解锁");
         }
     }
 }

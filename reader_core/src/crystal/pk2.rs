@@ -284,22 +284,22 @@ const NATURE_LOOKUP: [&str; 25] = [
 
 #[rustfmt::skip]
 const HIDDEN_POWER_LOOKUP: [&str; 16] = [
-    "Fighting",
-    "Flying",
-    "Poison",
-    "Ground",
-    "Rock",
-    "Bug",
-    "Ghost",
-    "Steel",
-    "Fire",
-    "Water",
-    "Grass",
-    "Electric",
-    "Psychic",
-    "Ice",
-    "Dragon",
-    "Dark",
+    "格斗",
+    "飞行",
+    "毒",
+    "地面",
+    "岩石",
+    "虫",
+    "幽灵",
+    "钢",
+    "火",
+    "水",
+    "草",
+    "电",
+    "超能力",
+    "冰",
+    "龙",
+    "恶",
 ];
 
 pub struct Pk2 {
@@ -347,7 +347,7 @@ impl Pk2 {
             shiny,
             hidden_power_type: HIDDEN_POWER_LOOKUP
                 .get(((atk & 3) << 2 | def & 3) as usize)
-                .unwrap_or(&"Unknown"),
+                .unwrap_or(&"未知"),
             hidden_power_base: 31
                 + (5 * ((atk >> 3) << 3 | (def >> 3) << 2 | (spe >> 3) << 1 | (spc >> 3)) + (spc & 3)) / 2,
         }

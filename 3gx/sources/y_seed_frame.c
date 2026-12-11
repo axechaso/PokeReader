@@ -4,10 +4,10 @@
 #include <stdint.h>
 #include <string.h>
 
-static const char frame_prefix[] = "Seed frame: ";
+static const char frame_prefix[] = "计时帧 ";
 enum {
-    FRAME_X = 12 + 8 * (sizeof(frame_prefix) - 1),
-    FRAME_Y = 26,
+    FRAME_X = OV_LEFT + 3 * 12 + 8,
+    FRAME_Y = OV_SECOND_ROW,
     MAX_DIGITS = 10,
 };
 

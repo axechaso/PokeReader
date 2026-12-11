@@ -13,49 +13,51 @@
 #include "pause_controls.h"
 #include "y_seed_frame.h"
 
-const u32 default_print_x = 8;
-const u32 default_print_y = 10;
-const u32 default_print_max_len = 30;
-
-u32 print_x = default_print_x;
-u32 print_y = default_print_y;
-u32 print_max_len = default_print_max_len;
 u64 game_start_ms = 0;
 
 #define MAX_LINES 18
-#define MAX_LINE_LENGTH 46
 
-char print_buffer[MAX_LINES][MAX_LINE_LENGTH];
+char print_buffer[MAX_LINES][OV_LINE_BYTES];
 u32 print_buffer_color[MAX_LINES];
 u32 buffer_index = 0;
+static u32 panel_width;
 
-void reset_print()
+static void reset_print(void)
 {
-  print_x = default_print_x;
-  print_y = default_print_y;
-  print_max_len = default_print_max_len;
-  memset(print_buffer, 0x00, MAX_LINES * MAX_LINE_LENGTH);
-  memset(print_buffer_color, 0x00, MAX_LINES);
   buffer_index = 0;
+  panel_width = 0;
 }
 
-void draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
+// The second row must stay fixed when the paused counter refreshes by itself.
+static u32 row_y(u32 i)
 {
+  if (i == 0) return OV_FIRST_ROW;
+  if (i == 1) return OV_SECOND_ROW;
+  const u32 pitch = buffer_index > 14 ? 182 / (buffer_index - 3) : 16;
+  return 44 + (i - 2) * pitch;
+}
+
+u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
+{
+  const u32 fmt = format & 15;
+  if (!framebuffer || fmt < 1 || fmt > 3 || stride < (fmt == 1 ? 720u : 480u)) {
+    y_seed_frame_discard();
+    reset_print();
+    return 0;
+  }
   if (screenId == 0 && y_logic_shoulder_mode())
   {
-    const bool seed_line = buffer_index >= 2 && print_x == 8 && print_y == 10;
-    y_seed_frame_save(framebuffer, stride, format, seed_line ? print_buffer[1] : NULL,
+    y_seed_frame_save(framebuffer, stride, format, buffer_index >= 2 ? print_buffer[1] : NULL,
                       print_buffer_color[1]);
   }
   if (buffer_index == 0)
   {
-    return;
+    return 0;
   }
 
-  ovDrawTranspartBlackRect((u32)framebuffer, stride, format, print_y, print_x, buffer_index * 12 + 4, print_max_len * 8 + 8, 1);
-
-  print_x += 4;
-  print_y += 4;
+  // Dim busy backgrounds to one quarter brightness, including the tallest glyph.
+  const u32 panel_bottom = row_y(buffer_index - 1) + 14;
+  ovDrawTranspartBlackRect((u32)framebuffer, stride, format, 8, 6, panel_bottom - 8, panel_width + 12, 2);
 
   for (u32 i = 0; i < buffer_index; i++)
   {
@@ -63,20 +65,20 @@ void draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
     u32 red = (color >> 16) & 0xff;
     u32 green = (color >> 8) & 0xff;
     u32 blue = color & 0xff;
-    ovDrawString((u32)framebuffer, stride, format, SCREEN_WIDTH, print_y, print_x, red, green, blue, print_buffer[i]);
-    print_y += 12;
+    ovDrawString((u32)framebuffer, stride, format, SCREEN_WIDTH, row_y(i), OV_LEFT, red, green, blue, (u8 *)print_buffer[i]);
   }
 
+  const u32 columns = panel_width + 18;
   reset_print();
+  return columns;
 }
 
 void host_print(u32 ptr, u32 size, u32 color)
 {
   if (buffer_index < MAX_LINES)
   {
-    u32 copy_size = (size < print_max_len - 1) ? size : print_max_len - 1;
-    memcpy(print_buffer[buffer_index], (char *)ptr, copy_size);
-    print_buffer[buffer_index][copy_size] = '\0'; // Null-terminate the string
+    const u32 width = ovCopyLine(print_buffer[buffer_index], (const char *)ptr, size, OV_MAX_WIDTH);
+    if (width > panel_width) panel_width = width;
     print_buffer_color[buffer_index] = color;
     buffer_index++;
   }
@@ -106,8 +108,8 @@ u32 host_is_just_pressed(u32 io_bits)
 
 void host_set_print_max_len(u32 max_len)
 {
-  u32 max_len_with_terminator = max_len + 1;
-  print_max_len = max_len_with_terminator > MAX_LINE_LENGTH ? MAX_LINE_LENGTH : max_len_with_terminator;
+  // Compatibility with the ASCII host ABI. This overlay uses physical pixel widths.
+  (void)max_len;
 }
 
 u64 host_get_game_title_id()

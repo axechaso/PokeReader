@@ -21,14 +21,14 @@ Targets: # Low TitleId of games which are compatibles with this plugin (empty fo
     0x00173100
     0x00173400
 
-Title: PokeReader Time (dev)
+Title: PokeReader (zh-CN)
 
-Summary: RNG reader and time-control development tools
+Summary: Simplified Chinese RNG reader and time controls
 
 Description: |
   Read Pokemon from 3ds titles
   Time preview, preset editor and seed diagnostics.
-  No verified game clock adapter is included.
+  Includes the Pokemon Y update 5 seed clock.
 
 Compatibility: Any
 MemorySize: 5MiB

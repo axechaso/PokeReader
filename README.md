@@ -1,5 +1,7 @@
 # PokeReader
 
+此分支提供 [PokeReader 简体中文版](docs/zh-CN.md)。中文点阵字库已内置，沿用现有快捷键及时间预设。
+
 PokeReader is a 3gx plugin that allows viewing information about 3ds Pokemon games, such as:
 
 - RNG states

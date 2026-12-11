@@ -1,0 +1,64 @@
+#include <assert.h>
+#include <stdint.h>
+#include <string.h>
+#include "ov.h"
+
+static char line[OV_LINE_BYTES];
+
+static void check(const char *text, u32 bytes, u32 limit, u32 width, const char *expected)
+{
+    memset(line, 0xff, sizeof(line));
+    assert(ovCopyLine(line, text, bytes, limit) == width);
+    assert(strcmp(line, expected) == 0);
+}
+
+static void clipped_and_invalid_input(void)
+{
+    check("计时帧 395", 13, 68, 68, "计时帧 395");
+    check("计时帧 395", 13, 67, 60, "计时帧 39");
+    check("MT 帧", 6, 35, 24, "MT ");
+    check("计时帧", 9, 23, 12, "计");
+    check("计时帧", 9, 0, 0, "");
+    check("A\xe8\xae", 3, 40, 16, "A?");
+    check("\xc0\xaf", 2, 40, 16, "??");
+    check("\xed\xa0\x80", 3, 40, 8, "?");
+    check("\xf0\x9f\x8e\xae" "A", 5, 40, 16, "?A");
+    check("\xe6\x97\xb6X", 3, 40, 12, "时");
+    char repeated[301] = {0};
+    for (unsigned i = 0; i < 100; i++) memcpy(repeated + i * 3, "时", 3);
+    assert(ovCopyLine(line, repeated, 300, OV_MAX_WIDTH) == 372);
+    assert(strlen(line) == 93);
+    assert(ovCopyLine(line, repeated, 300, 2000) == 384);
+    assert(strlen(line) == 96);
+}
+
+#ifdef __linux__
+// Link this test with -no-pie so the emulated 32-bit framebuffer is addressable.
+static u8 pixels[SCREEN_WIDTH * SCREEN_HEIGHT * 3 + 32];
+static void test_pixels(void)
+{
+    assert((uintptr_t)pixels <= UINT32_MAX);
+    for (u32 fmt = 1; fmt <= 3; fmt++) {
+        const u32 stride = fmt == 1 ? 720 : 480;
+        const u32 end = stride * SCREEN_WIDTH;
+        memset(pixels, 0, sizeof(pixels));
+        ovDrawString((u32)(uintptr_t)pixels, stride, fmt, 400, 226, 388,
+                     255, 255, 255, (u8 *)"帧1");
+        unsigned written = 0;
+        for (u32 i = 0; i < sizeof(pixels); i++) {
+            if (!pixels[i]) continue;
+            assert(i >= 388 * stride && i < end);
+            ++written;
+        }
+        assert(written > 30);
+    }
+}
+#endif
+
+int main(void)
+{
+    clipped_and_invalid_input();
+#ifdef __linux__
+    test_pixels();
+#endif
+}
