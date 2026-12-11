@@ -39,3 +39,4 @@ jobs:
             out/default.3gx
             out/PokeReader-Time.3dsx
             docs/time-lock-development.zh-CN.md
+            docs/gen7-timefinder.zh-CN.md

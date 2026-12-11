@@ -63,6 +63,7 @@ jobs:
           } > out/build-info.txt
           cp baseline-build.txt out/
           cp docs/time-lock-development.zh-CN.md out/README-zh-CN.md
+          cp docs/gen7-timefinder.zh-CN.md out/
           cp profiles/manifest.json out/adapter-status.json
 
       - name: Upload Artifacts

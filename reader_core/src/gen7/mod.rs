@@ -5,4 +5,4 @@ mod hook;
 mod reader;
 
 pub use frame::*;
-pub use hook::{init_sm, init_um, init_us};
+pub use hook::{init, seed_hook_installed};

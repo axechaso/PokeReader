@@ -1,4 +1,4 @@
-//! Development UI, cache diagnostics, and the Pokémon Y seed clock.
+//! Development UI, cache diagnostics, and the game-specific seed clocks.
 use crate::pnp::{self, Button};
 use alloc::{format, string::String};
 use core::fmt::Write;
@@ -43,6 +43,8 @@ static PLATFORM_READY: AtomicBool = AtomicBool::new(false);
 static mut LAST_Y_GAME_TIME_CACHE: u64 = u64::MAX;
 static Y_FRAMES: YFrames = YFrames::new();
 static mut Y_SEED_CLOCK: YSeedClock = YSeedClock { target_ms: None };
+static mut GEN7_SEED_OVERRIDE: Option<Gen7SeedInputs> = None;
+static mut LAST_GEN7_SEED: Option<Gen7SeedCapture> = None;
 
 const Y_TITLE_ID: u64 = 0x0004000000055E00;
 const Y_GAME_TIME_CACHE: u32 = 0x005D45E0;
@@ -74,13 +76,73 @@ fn observe(event: Event, game_ms: i64, value: u64) {
     }
 }
 
-/// This is the existing Gen 7 seeding context, NOT a proven calendar-read hook.
-pub fn observe_seed_input(game_ms: u64, seed_ticks: u32) {
-    observe(
-        Event::SeedInput,
-        i64::try_from(game_ms).unwrap_or(-1),
-        u64::from(seed_ticks),
-    );
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Gen7SeedInputs {
+    pub calendar_ms: u64,
+    pub ticks: u64,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Gen7SeedCapture {
+    pub used: Gen7SeedInputs,
+    pub locked: bool,
+}
+
+fn gen7_preset_inputs(preset: &Preset, at_launch: bool) -> Option<Gen7SeedInputs> {
+    if !preset.enabled || preset.initial_mode != Mode::Frozen || (at_launch && !preset.reuse) {
+        return None;
+    }
+    let profile = preset.gen7?;
+    Some(Gen7SeedInputs {
+        calendar_ms: profile.calendar_ms(preset.target).ok()?,
+        ticks: u64::from(profile.tick),
+    })
+}
+
+pub(crate) fn prepare_gen7_seed_preset(title: u64) {
+    if ensure_platform_ready() {
+        let (preset, _) = load_preset(title);
+        let _guard = Guard::lock();
+        unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&preset, true) };
+    }
+}
+
+pub(crate) fn observe_gen7_seed_inputs(native: Gen7SeedInputs) -> Option<Gen7SeedInputs> {
+    if !PLATFORM_READY.load(Ordering::Acquire) {
+        return None;
+    }
+    let override_inputs = {
+        let _guard = Guard::lock();
+        unsafe {
+            let override_inputs = GEN7_SEED_OVERRIDE;
+            LAST_GEN7_SEED = Some(Gen7SeedCapture {
+                used: override_inputs.unwrap_or(native),
+                locked: override_inputs.is_some(),
+            });
+            override_inputs
+        }
+    };
+    observe(Event::SeedInput, i64::try_from(native.calendar_ms).unwrap_or(-1), native.ticks);
+    if let Some(inputs) = override_inputs {
+        observe(Event::Gen7SeedOverride, inputs.calendar_ms as i64, inputs.ticks);
+    }
+    override_inputs
+}
+
+pub(crate) fn last_gen7_seed_capture() -> Option<Gen7SeedCapture> {
+    if !PLATFORM_READY.load(Ordering::Acquire) {
+        return None;
+    }
+    let _guard = Guard::lock();
+    unsafe { LAST_GEN7_SEED }
+}
+
+fn gen7_seed_clock_active() -> bool {
+    if !crate::gen7::seed_hook_installed() || !PLATFORM_READY.load(Ordering::Acquire) {
+        return false;
+    }
+    let _guard = Guard::lock();
+    unsafe { GEN7_SEED_OVERRIDE.is_some() }
 }
 
 pub fn observe_seed(seed: u32) {
@@ -301,6 +363,8 @@ fn export_trace() -> bool {
     };
     let clock_mode = if y_seed_clock_active() {
         "y-seed-frames"
+    } else if gen7_seed_clock_active() {
+        "gen7-time-finder"
     } else {
         "original"
     };
@@ -330,6 +394,15 @@ const FIELDS: [&str; 11] = [
     "Preview step (ms)",
 ];
 const STEPS: [i64; 6] = [-60_000, -1000, -1, 1, 1000, 60_000];
+const GEN7_TICK_FIELD: usize = FIELDS.len();
+const GEN7_OFFSET_FIELD: usize = GEN7_TICK_FIELD + 1;
+
+fn adjust_digit(value: u32, digit: u32, radix: u32, delta: i16) -> Option<u32> {
+    let place = radix.pow(digit);
+    let previous = (value / place) % radix;
+    let next = (previous as i32 + i32::from(delta)).rem_euclid(radix as i32) as u32;
+    (value - previous * place).checked_add(next.checked_mul(place)?)
+}
 
 struct Editor {
     preset: Preset,
@@ -339,6 +412,7 @@ struct Editor {
     message: &'static str,
     dirty: bool,
     fault: bool,
+    profile_digit: u32,
 }
 
 impl Editor {
@@ -358,11 +432,34 @@ impl Editor {
             message,
             dirty: false,
             fault: false,
+            profile_digit: 0,
         }
     }
 
+    fn profile_radix(&self) -> Option<(u32, u32)> {
+        match self.field {
+            GEN7_TICK_FIELD => Some((16, 8)),
+            GEN7_OFFSET_FIELD => Some((10, 10)),
+            _ => None,
+        }
+    }
+
+    fn move_field(&mut self, delta: isize) {
+        let count = FIELDS.len() + if self.preset.gen7.is_some() { 2 } else { 0 };
+        self.field = (self.field as isize + delta).rem_euclid(count as isize) as usize;
+        self.profile_digit = 0;
+    }
+
     fn edit(&mut self, delta: i16) {
-        if self.field < 7 {
+        if let Some((radix, _)) = self.profile_radix() {
+            let profile = self.preset.gen7.as_mut().unwrap();
+            let value = if self.field == GEN7_TICK_FIELD { &mut profile.tick } else { &mut profile.offset_ms };
+            let Some(edited) = adjust_digit(*value, self.profile_digit, radix, delta) else {
+                self.message = "Offset exceeds 4294967295 ms";
+                return;
+            };
+            *value = edited;
+        } else if self.field < 7 {
             match self.preset.target.edit(self.field, delta) {
                 Ok(target) => self.preset.target = target,
                 Err(_) => {
@@ -393,9 +490,9 @@ impl Editor {
 
     fn update(&mut self) {
         if pnp::is_just_pressed(Button::L) {
-            self.field = (self.field + FIELDS.len() - 1) % FIELDS.len();
+            self.move_field(-1);
         } else if pnp::is_just_pressed(Button::R) {
-            self.field = (self.field + 1) % FIELDS.len();
+            self.move_field(1);
         } else if pnp::is_just_pressed(Button::Dup) {
             self.edit(1);
         } else if pnp::is_just_pressed(Button::Ddown) {
@@ -403,6 +500,10 @@ impl Editor {
         } else if pnp::is_just_pressed(Button::A) {
             if save_preset(self.preset) {
                 set_y_seed_preset(&self.preset);
+                if crate::gen7::seed_hook_installed() {
+                    let _guard = Guard::lock();
+                    unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&self.preset, false) };
+                }
                 self.message = "Preset saved";
                 self.dirty = false;
             } else {
@@ -423,6 +524,10 @@ impl Editor {
             };
             observe(Event::PreviewCommand, -1, 0);
         } else if pnp::is_just_pressed(Button::B) {
+            if let Some((_, digits)) = self.profile_radix() {
+                self.profile_digit = (self.profile_digit + 1) % digits;
+                return;
+            }
             self.message = if self.preview.step(STEPS[self.step]).is_ok() {
                 "Preview step applied"
             } else {
@@ -452,6 +557,8 @@ impl Editor {
             "Seed clock: {}",
             if y_seed_clock_active() {
                 "START TIME + FRAMES"
+            } else if gen7_seed_clock_active() {
+                "3DSTIMEFINDER"
             } else {
                 "ORIGINAL"
             }
@@ -475,11 +582,31 @@ impl Editor {
                 pnp::println!("Preview clock fault: SELECT to reset");
             }
         }
-        pnp::println!("Field: {}", FIELDS[self.field]);
+        if let Some(profile) = self.preset.gen7 {
+            pnp::println!("Tick {:08X}   Offset {} ms", profile.tick, profile.offset_ms);
+            if let Ok(seed) = profile.initial_seed(self.preset.target) {
+                pnp::println!("Expected seed: {:08X}", seed);
+            }
+            if !crate::gen7::seed_hook_installed() {
+                pnp::println!("Gen7 seed hook unavailable");
+            } else {
+                pnp::println!("Soft reset needs Reuse:true");
+            }
+        }
+        if self.profile_radix().is_some() {
+            let field = if self.field == GEN7_TICK_FIELD { "Tick" } else { "Offset" };
+            pnp::println!("Field: {} digit {} from right", field, self.profile_digit + 1);
+        } else {
+            pnp::println!("Field: {}", FIELDS[self.field]);
+        }
         pnp::println!("Step: {:+} ms (preview)", STEPS[self.step]);
         pnp::println!("L/R field; Up/Down edit");
         pnp::println!("A save; X preview freeze/run");
-        pnp::println!("B step; SELECT reset; Y export log");
+        if self.profile_radix().is_some() {
+            pnp::println!("B next digit; SELECT reset; Y log");
+        } else {
+            pnp::println!("B step; SELECT reset; Y export log");
+        }
         if crate::gen6::y_seed_hook_installed() {
             pnp::println!("Y seed clock needs Request + Frozen");
         }
@@ -685,6 +812,31 @@ mod tests {
         assert_eq!(frames.take_seed_frame(true), 0);
         frames.advance(false);
         assert_eq!(frames.take_seed_frame(false), 1);
+    }
+
+    #[test]
+    fn gen7_startup_requires_enabled_frozen_and_reuse() {
+        let mut preset = Preset::new(0x00040000001B5000);
+        preset.target = DateTime::parse("2000-01-10T12:25:40.000").unwrap();
+        assert_eq!(gen7_preset_inputs(&preset, true), None);
+        preset.enabled = true;
+        assert_eq!(
+            gen7_preset_inputs(&preset, true),
+            Some(Gen7SeedInputs { calendar_ms: 822_340_055, ticks: 0x041D9CB9 })
+        );
+        preset.reuse = false;
+        assert_eq!(gen7_preset_inputs(&preset, true), None);
+        assert!(gen7_preset_inputs(&preset, false).is_some());
+        preset.initial_mode = Mode::Running;
+        assert_eq!(gen7_preset_inputs(&preset, false), None);
+    }
+
+    #[test]
+    fn changes_one_profile_digit_and_rejects_offset_overflow() {
+        assert_eq!(adjust_digit(0x041D9CB9, 0, 16, 1), Some(0x041D9CBA));
+        assert_eq!(adjust_digit(0x041D9CB9, 7, 16, -1), Some(0xF41D9CB9));
+        assert_eq!(adjust_digit(55, 0, 10, 1), Some(56));
+        assert_eq!(adjust_digit(u32::MAX, 9, 10, 1), None);
     }
 
     #[test]

@@ -5,10 +5,10 @@ use pkm_rs::{Pk7, PokeCrypto};
 
 pub const SM_SOS_SFMT_ADDR: u32 = 0x30038c44;
 pub const USUM_SOS_SFMT_ADDR: u32 = 0x30038e30;
+const MAIN_SFMT_INDEX_OFFSET: u32 = 624 * 4;
 
 struct Gen7Addresses {
     initial_seed: u32,
-    sfmt_state_index: u32,
     sfmt_state: u32,
     party: u32,
     wild: u32,
@@ -37,7 +37,6 @@ struct Gen7Addresses {
 
 const SM_ADDRESSES: Gen7Addresses = Gen7Addresses {
     initial_seed: 0x325a3878,
-    sfmt_state_index: 0x33196548,
     sfmt_state: 0x33195b88,
     party: 0x34195e10,
     wild: 0x3002f7b8,
@@ -64,7 +63,6 @@ const SM_ADDRESSES: Gen7Addresses = Gen7Addresses {
 
 const USUM_ADDRESSES: Gen7Addresses = Gen7Addresses {
     initial_seed: 0x32663bf0,
-    sfmt_state_index: 0x330d3f98,
     sfmt_state: 0x330d35d8,
     party: 0x33f7fa44,
     wild: 0x3002f9a0,
@@ -131,17 +129,26 @@ impl Gen7Reader {
         (self.tid() ^ self.sid()) & 0xf
     }
 
-    pub fn init_seed(&self) -> u32 {
-        pnp::read(self.addrs.initial_seed)
+    pub fn fallback_main_rng_location(&self) -> Option<(u32, u32)> {
+        let address = self.addrs.sfmt_state;
+        if !pnp::is_memory_mapped(self.addrs.initial_seed)
+            || !pnp::is_memory_mapped(address)
+            || !pnp::is_memory_mapped(address + MAIN_SFMT_INDEX_OFFSET)
+        {
+            return None;
+        }
+        Some((address, u32::from_le_bytes(pnp::read_array(self.addrs.initial_seed))))
     }
 
-    fn sfmt_state_index(&self) -> u32 {
-        pnp::read(self.addrs.sfmt_state_index)
-    }
-
-    pub fn sfmt_state(&self) -> u64 {
-        let index = self.sfmt_state_index();
-        pnp::read(self.addrs.sfmt_state + if index != 624 { index * 4 } else { 0 })
+    pub fn sfmt_state(address: u32) -> Option<u64> {
+        let read_index = || u32::from_le_bytes(pnp::read_array(address + MAIN_SFMT_INDEX_OFFSET));
+        let index = read_index();
+        if index > 624 || index % 2 != 0 {
+            return None;
+        }
+        let offset = if index == 624 { 0 } else { index * 4 };
+        let state = u64::from_le_bytes(pnp::read_array(address + offset));
+        (read_index() == index).then_some(state)
     }
 
     pub fn egg_seed(&self) -> [u32; 4] {
@@ -270,9 +277,5 @@ impl Gen7Reader {
         }
 
         npc_count.saturating_sub(1)
-    }
-
-    pub fn main_rng_seed_context(&self) -> hook::RngSeedContext {
-        hook::main_rng_seed_context()
     }
 }

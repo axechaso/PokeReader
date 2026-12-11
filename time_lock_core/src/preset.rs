@@ -1,4 +1,4 @@
-use crate::{clock::Mode, date::DateTime};
+use crate::{clock::Mode, date::DateTime, gen7::Gen7Profile};
 use core::{fmt, str};
 
 pub const MAX_PRESET_BYTES: usize = 512;
@@ -12,6 +12,13 @@ pub const TITLES: [(u64, &str, u16); 8] = [
     (0x00040000001B5000, "Ultra Sun", 2),
     (0x00040000001B5100, "Ultra Moon", 2),
 ];
+
+fn is_gen7_title(title: u64) -> bool {
+    matches!(
+        title,
+        0x0004000000164800 | 0x0004000000175E00 | 0x00040000001B5000 | 0x00040000001B5100
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresetError {
@@ -34,6 +41,7 @@ pub struct Preset {
     pub initial_mode: Mode,
     pub reuse: bool,
     pub enabled: bool,
+    pub gen7: Option<Gen7Profile>,
 }
 
 impl Preset {
@@ -44,6 +52,7 @@ impl Preset {
             initial_mode: Mode::Frozen,
             reuse: true,
             enabled: false,
+            gen7: is_gen7_title(title_id).then(Gen7Profile::default),
         }
     }
 
@@ -52,7 +61,7 @@ impl Preset {
             return Err(PresetError::Title);
         }
         self.target.validate().map_err(|_| PresetError::Date)?;
-        if self.initial_mode == Mode::Disabled {
+        if self.initial_mode == Mode::Disabled || self.gen7.is_some() != is_gen7_title(self.title_id) {
             return Err(PresetError::Value);
         }
         Ok(())
@@ -71,8 +80,10 @@ impl Preset {
             "reuse",
             "enabled",
             "penalty_policy",
+            "gen7_seed_ticks",
+            "gen7_seed_offset_ms",
         ];
-        let mut seen = 0u8;
+        let mut seen = 0u16;
         let mut preset = Self::new(expected_title);
         for line in text.lines().map(str::trim) {
             if line.is_empty() || line.starts_with('#') {
@@ -113,10 +124,25 @@ impl Preset {
                 4 => preset.reuse = parse_bool(value)?,
                 5 => preset.enabled = parse_bool(value)?,
                 6 if value != "observe" => return Err(PresetError::Value),
-                _ => {}
+                6 => {}
+                7 => {
+                    let profile = preset.gen7.as_mut().ok_or(PresetError::UnknownField)?;
+                    if value.is_empty() || value.len() > 8 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                        return Err(PresetError::Value);
+                    }
+                    profile.tick = u32::from_str_radix(value, 16).map_err(|_| PresetError::Value)?;
+                }
+                8 => {
+                    let profile = preset.gen7.as_mut().ok_or(PresetError::UnknownField)?;
+                    if value.is_empty() || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+                        return Err(PresetError::Value);
+                    }
+                    profile.offset_ms = value.parse().map_err(|_| PresetError::Value)?;
+                }
+                _ => unreachable!(),
             }
         }
-        if seen != 0x7f {
+        if seen & 0x7f != 0x7f {
             return Err(PresetError::MissingField);
         }
         preset.validate()?;
@@ -136,7 +162,12 @@ impl fmt::Display for Preset {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "schema_version=1\ntitle_id={:016X}\ntarget={}\ninitial_mode={}\nreuse={}\nenabled={}\npenalty_policy=observe\n",
             self.title_id, self.target, if self.initial_mode == Mode::Running { "running" } else { "frozen" },
-            self.reuse, self.enabled)
+            self.reuse, self.enabled)?;
+        if let Some(profile) = self.gen7 {
+            writeln!(f, "gen7_seed_ticks={:08X}", profile.tick)?;
+            writeln!(f, "gen7_seed_offset_ms={}", profile.offset_ms)?;
+        }
+        Ok(())
     }
 }
 
@@ -145,6 +176,27 @@ mod tests {
     extern crate std;
     use super::*;
     use std::string::ToString;
+
+    #[test]
+    fn old_gen7_presets_get_time_finder_defaults_and_profile_fields_round_trip() {
+        let id = TITLES[4].0;
+        let mut preset = Preset::new(id);
+        let serialized = preset.to_string();
+        let (original, _) = serialized.split_once("gen7_seed_ticks=").unwrap();
+        assert_eq!(Preset::parse(original.as_bytes(), id), Ok(preset));
+        preset.gen7 = Some(Gen7Profile { tick: u32::MAX, offset_ms: u32::MAX });
+        assert_eq!(Preset::parse(preset.to_string().as_bytes(), id), Ok(preset));
+        for line in [
+            "gen7_seed_ticks=", "gen7_seed_ticks=100000000", "gen7_seed_ticks=0x1", "gen7_seed_ticks=-1",
+            "gen7_seed_ticks=1\ngen7_seed_ticks=2", "gen7_seed_offset_ms=-1", "gen7_seed_offset_ms=4294967296",
+        ] {
+            let text = std::format!("{original}{line}\n");
+            assert!(Preset::parse(text.as_bytes(), id).is_err());
+        }
+        let xy = TITLES[0].0;
+        let text = std::format!("{}gen7_seed_ticks=0\n", Preset::new(xy));
+        assert_eq!(Preset::parse(text.as_bytes(), xy), Err(PresetError::UnknownField));
+    }
 
     #[test]
     fn round_trip_all_titles() {

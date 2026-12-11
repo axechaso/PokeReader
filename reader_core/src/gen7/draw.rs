@@ -21,13 +21,24 @@ pub fn draw_rng(reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
     pnp::println!("NPC count: {}", reader.npc_count());
 }
 
-pub fn draw_citra_info(reader: &Gen7Reader) {
-    let main_rng_seed_context = reader.main_rng_seed_context();
-    let datetime = main_rng_seed_context.game_start;
-    pnp::println!("Seed ticks: {:08X}", main_rng_seed_context.ticks);
-    pnp::println!("Seed date: {}", datetime.format("%b %d %Y"));
-    pnp::println!("Seed time: {}", datetime.format("%H:%M:%S"));
-    pnp::println!("Time offset: {}", main_rng_seed_context.time_offset_ms);
+pub fn draw_seed_inputs() {
+    pnp::set_print_max_len(40);
+    let Some(capture) = crate::time_lock::last_gen7_seed_capture() else {
+        pnp::println!("No main seed captured");
+        return;
+    };
+    let inputs = capture.used;
+    let date = pnp::datetime_from_console_ms(inputs.calendar_ms);
+    pnp::println!("Seed inputs: {}", if capture.locked { "3DSTIMEFINDER" } else { "NATIVE" });
+    pnp::println!("Seed ticks: {:016X}", inputs.ticks);
+    pnp::println!("Hash time: {}", date.format("%Y-%m-%d %H:%M:%S%.3f"));
+    if !capture.locked {
+        // Preserve the old Citra launch-time estimate for calibration.
+        let launch_ms = ((pnp::game_start_ms() / 1000) * 1000).saturating_sub(1000);
+        let date = pnp::datetime_from_console_ms(launch_ms);
+        pnp::println!("Launch: {}", date.format("%Y-%m-%d %H:%M:%S"));
+        pnp::println!("Time offset: {} ms", inputs.calendar_ms.saturating_sub(launch_ms));
+    }
     pnp::println!("");
     pnp::println!("On citra: {}", pnp::is_citra());
 }
