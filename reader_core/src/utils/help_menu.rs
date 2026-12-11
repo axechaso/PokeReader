@@ -1,9 +1,9 @@
 use super::sub_menu::SubMenu;
-use crate::draw::{draw_controls_help, draw_misc_help};
+use crate::draw::{draw_controls_help, draw_misc_help, ACCENT};
 use crate::pnp;
 
 fn no_game_specific_help() {
-    pnp::println!("No Game-Specific info.");
+    pnp::println!("参见基本操作");
 }
 
 enum HelpView {
@@ -34,9 +34,9 @@ fn view(slot: usize) -> HelpView {
 
 fn print_view(help_view: &HelpView) {
     match help_view {
-        HelpView::Controls => pnp::println!("Controls"),
-        HelpView::SpecificControls => pnp::println!("Game-Specific Controls"),
-        HelpView::Misc => pnp::println!("Additional Info"),
+        HelpView::Controls => pnp::println!(color = ACCENT, "基本操作"),
+        HelpView::SpecificControls => pnp::println!(color = ACCENT, "游戏专用操作"),
+        HelpView::Misc => pnp::println!(color = ACCENT, "游戏与版本"),
     }
 }
 
@@ -51,7 +51,7 @@ impl HelpMenu {
     pub fn update_and_draw(&mut self, is_locked: bool) {
         let help_view = view(self.sub_menu.update_headless(is_locked));
         print_view(&help_view);
-        pnp::println!("[v] Next | Prev [^]");
+        pnp::println!("方向键上/下翻页");
         pnp::println!("");
 
         match help_view {

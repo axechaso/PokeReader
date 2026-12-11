@@ -1,6 +1,9 @@
 // Thanks to https://github.com/44670/ntr_overlay_samples/blob/master/fps/source/ov.c
 #include "font.h"
 #include "ov.h"
+#include "zh_glyphs.h"
+#include <stdint.h>
+#include <string.h>
 
 void ovDrawTranspartBlackRect(u32 addr, u32 stride, u32 format, int r, int c, int h, int w, u8 level)
 {
@@ -10,7 +13,7 @@ void ovDrawTranspartBlackRect(u32 addr, u32 stride, u32 format, int r, int c, in
   {
     if (format == 2)
     {
-      u16 *sp = (u16 *)(addr + stride * posC + 240 * 2 - 2 * (r + h - 1));
+      u16 *sp = (u16 *)(uintptr_t)(addr + stride * posC + 240 * 2 - 2 * (r + h - 1));
       u16 *spEnd = sp + h;
       while (sp < spEnd)
       {
@@ -25,22 +28,22 @@ void ovDrawTranspartBlackRect(u32 addr, u32 stride, u32 format, int r, int c, in
     }
     else if (format == 3)
     {
-      u16 *sp = (u16 *)(addr + stride * posC + 240 * 2 - 2 * (r + h - 1));
+      u16 *sp = (u16 *)(uintptr_t)(addr + stride * posC + 240 * 2 - 2 * (r + h - 1));
       u16 *spEnd = sp + h;
       while (sp < spEnd)
       {
         u16 pix = *sp;
         u16 r = (pix >> 11) & 0x1f;
-        u16 b = (pix >> 6) & 0x1f;
-        u16 g = (pix & 0x3f);
-        pix = ((r >> level) << 11) | ((b >> level) << 6) | (g >> level);
+        u16 g = (pix >> 6) & 0x1f;
+        u16 b = (pix >> 1) & 0x1f;
+        pix = ((r >> level) << 11) | ((g >> level) << 6) | ((b >> level) << 1) | (pix & 1);
         *sp = pix;
         sp++;
       }
     }
     else if (format == 1)
     {
-      u8 *sp = (u8 *)(addr + stride * posC + 240 * 3 - 3 * (r + h - 1));
+      u8 *sp = (u8 *)(uintptr_t)(addr + stride * posC + 240 * 3 - 3 * (r + h - 1));
       u8 *spEnd = sp + 3 * h;
       while (sp < spEnd)
       {
@@ -58,17 +61,17 @@ void ovDrawPixel(u32 addr, u32 stride, u32 format, int posR, int posC, u32 r, u3
   format &= 0x0f;
   if (format == 2)
   {
-    u16 pix = ((r) << 11) | ((g) << 5) | (b);
-    *(u16 *)(addr + stride * posC + 480 - 2 * posR) = pix;
+    u16 pix = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
+    *(u16 *)(uintptr_t)(addr + stride * posC + 480 - 2 * posR) = pix;
   }
   else if (format == 3)
   {
-    u16 pix = ((r) << 11) | ((g) << 6) | (b);
-    *(u16 *)(addr + stride * posC + 480 - 2 * posR) = pix;
+    u16 pix = ((r >> 3) << 11) | ((g >> 3) << 6) | ((b >> 3) << 1) | 1;
+    *(u16 *)(uintptr_t)(addr + stride * posC + 480 - 2 * posR) = pix;
   }
   else
   {
-    u8 *sp = (u8 *)(addr + stride * posC + 720 - 3 * posR);
+    u8 *sp = (u8 *)(uintptr_t)(addr + stride * posC + 720 - 3 * posR);
     sp[0] = b;
     sp[1] = g;
     sp[2] = r;
@@ -94,10 +97,9 @@ void ovDrawChar(u32 addr, u32 stride, u32 format, u8 letter, int y, int x, u32 r
   int k;
   int c;
   unsigned char mask;
-  unsigned char *_letter;
   unsigned char l;
 
-  if ((letter < 32) || (letter > 127))
+  if ((letter < 32) || (letter > 126))
   {
     letter = '?';
   }
@@ -118,16 +120,86 @@ void ovDrawChar(u32 addr, u32 stride, u32 format, u8 letter, int y, int x, u32 r
   }
 }
 
+// The frame buffer contains only complete UTF-8 sequences after ovCopyLine.
+// Unsupported or malformed input becomes one visible ASCII question mark.
+static u32 decode(const u8 *s, u32 left, u32 *code)
+{
+  *code = '?';
+  if (*s < 0x80)
+  {
+    if (*s >= 32 && *s <= 126) *code = *s;
+    return 1;
+  }
+  if (*s < 0xc2 || *s > 0xf4) return 1;
+  u32 count = *s < 0xe0 ? 2 : *s < 0xf0 ? 3 : 4;
+  if (left < count) return left;
+  u32 value = *s & (0x7f >> count);
+  for (u32 i = 1; i < count; i++) {
+    if ((s[i] & 0xc0) != 0x80) return i;
+    value = (value << 6) | (s[i] & 0x3f);
+  }
+  if (count < 4 && (count == 2 || value >= 0x800) && (value < 0xd800 || value > 0xdfff))
+    *code = value;
+  return count;
+}
+
+static const u16 *bitmap(u32 code)
+{
+  u32 lo = 0, hi = sizeof(zh_glyphs) / sizeof(zh_glyphs[0]);
+  while (lo < hi) {
+    u32 mid = (lo + hi) / 2;
+    if (zh_glyphs[mid].code == code) return zh_glyphs[mid].rows;
+    if (zh_glyphs[mid].code < code) lo = mid + 1;
+    else hi = mid;
+  }
+  return NULL;
+}
+
+u32 ovCopyLine(char *dest, const char *src, u32 size, u32 max_width)
+{
+  u32 written = 0, width = 0;
+  for (u32 i = 0; i < size && src[i];) {
+    u32 code;
+    const u32 bytes = decode((const u8 *)src + i, size - i, &code);
+    if (code > 127 && !bitmap(code)) code = '?';
+    const u32 advance = code > 127 ? 12 : 8;
+    if (width + advance > max_width || written + bytes >= OV_LINE_BYTES) break;
+    if (code <= 127) dest[written++] = (char)code;
+    else {
+      memcpy(dest + written, src + i, bytes);
+      written += bytes;
+    }
+    width += advance;
+    i += bytes;
+  }
+  dest[written] = 0;
+  return width;
+}
+
 void ovDrawString(u32 addr, u32 stride, u32 format, u32 scrnWidth, int posR, int posC, u32 r, u32 g, u32 b, u8 *buf)
 {
-  while (*buf)
-  {
-    if ((posR + 8 > 240) || (posC + 8 > scrnWidth))
-    {
-      return;
+  const u32 len = strlen((const char *)buf);
+  // The original overlay addresses rows 1..240 and columns 0..399.
+  if (posR < 1 || posC < 0 || posR > SCREEN_HEIGHT - 7) return;
+  for (u32 i = 0; i < len;) {
+    u32 code;
+    i += decode(buf + i, len - i, &code);
+    const u16 *rows = code > 127 ? bitmap(code) : NULL;
+    const u32 advance = rows ? 12 : 8;
+    if ((u32)posC + advance > scrnWidth || posC + (int)advance > SCREEN_WIDTH) return;
+    if (rows) {
+      if (posR < 3 || posR > SCREEN_HEIGHT - 9) return;
+      for (int y = 0; y < 12; y++) {
+        u16 mask = rows[y];
+        while (mask) {
+          const int x = __builtin_clz((unsigned)mask) - 16;
+          ovDrawPixel(addr, stride, format, posR - 2 + y, posC + x, r, g, b);
+          mask ^= 0x8000u >> x;
+        }
+      }
+    } else {
+      ovDrawChar(addr, stride, format, code <= 127 ? (u8)code : '?', posR, posC, r, g, b);
     }
-    ovDrawChar(addr, stride, format, *buf, posR, posC, r, g, b);
-    buf++;
-    posC += 8;
+    posC += advance;
   }
 }

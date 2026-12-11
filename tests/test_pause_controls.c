@@ -156,7 +156,7 @@ u32 *getThreadCommandBuffer(void) { return &tls_commands[current_thread]; }
 Result svcQueryMemory(MemInfo *mem, PageInfo *page, u32 start)
 {
     (void)page;
-    assert(start == fb + 720 * 108 + 3 * (240 - 33));
+    assert(start == fb + 720 * 56 + 3 * (240 - 35));
     *mem = (MemInfo){fb, framebuffer_size, framebuffer_permissions};
     queried = start;
     return 0;
@@ -165,7 +165,7 @@ Result svcQueryMemory(MemInfo *mem, PageInfo *page, u32 start)
 void ovDrawRect(u32 addr, u32 stride, u32 format, int y, int x, int h, int width, u32 r, u32 g, u32 b)
 {
     assert(addr == fb && stride == 720 && format == 1);
-    assert(x == 108 && y == 26 && h == 8 && width <= 80 && r == 0 && g == 0 && b == 0);
+    assert(x == 56 && y == 28 && h == 8 && width <= 80 && r == 0 && g == 0 && b == 0);
     last_width = (unsigned)width;
     ++clears;
 }
@@ -173,7 +173,7 @@ void ovDrawRect(u32 addr, u32 stride, u32 format, int y, int x, int h, int width
 void ovDrawString(u32 addr, u32 stride, u32 format, u32 width, int y, int x, u32 r, u32 g, u32 b, u8 *s)
 {
     assert(addr == fb && stride == 720 && format == 1 && width == 400);
-    assert(x == 108 && y == 26 && r == 255 && g == 255 && b == 255);
+    assert(x == 56 && y == 28 && r == 255 && g == 255 && b == 255);
     assert(strlen((const char *)s) < sizeof(text));
     strcpy(text, (const char *)s);
     ++redraws;
@@ -182,7 +182,7 @@ void ovDrawString(u32 addr, u32 stride, u32 format, u32 width, int y, int x, u32
 Result svcFlushProcessDataCache(Handle proc, u32 start, u32 size)
 {
     assert(proc == CUR_PROCESS_HANDLE && start == queried);
-    assert(start + size == fb + 720 * (108 + last_width - 1) + 3 * (240 - 26 + 1));
+    assert(start + size == fb + 720 * (56 + last_width - 1) + 3 * (240 - 28 + 1));
     ++flushes;
     return 0;
 }
@@ -192,7 +192,7 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     framebuffer_permissions = MEMPERM_READ | MEMPERM_WRITE;
     framebuffer_size = 720 * SCREEN_WIDTH;
     y_seed_frame_begin_update(998);
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "Seed frame: 998", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 998", 0xffffff);
 
     // Either a skipped render or a step may leave the last overlaid surface on screen.
     y_seed_frame_begin_update(1000);
@@ -201,7 +201,7 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     assert(strcmp(text, "1000") == 0 && last_width == 32);
 
     current_thread = 1;
-    y_seed_frame_save((u8 *)(uintptr_t)(fb + 0x10000), 720, 1, "Seed frame: 42", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)(fb + 0x10000), 720, 1, "计时帧 42", 0xffffff);
     y_seed_frame_refresh(1001);
     assert(redraws == 1);
     current_thread = 0;
@@ -211,11 +211,11 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     y_seed_frame_begin_update(1004);
     y_seed_frame_refresh(1004);
     assert(redraws == 2);
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 721, 1, "Seed frame: 1004", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 721, 1, "计时帧 1004", 0xffffff);
     y_seed_frame_refresh(1005);
     assert(redraws == 2);
 
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "Seed frame: 1006", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1006", 0xffffff);
     framebuffer_size = queried - fb + 1;
     y_seed_frame_refresh(1007);
     assert(redraws == 2 && clears == redraws && flushes == redraws);
@@ -223,7 +223,7 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     y_seed_frame_refresh(1008); // A failed validation discarded this address.
     assert(redraws == 2);
 
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "Seed frame: 1008", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1008", 0xffffff);
     y_seed_frame_discard();
     y_seed_frame_refresh(1009);
     assert(redraws == 2);

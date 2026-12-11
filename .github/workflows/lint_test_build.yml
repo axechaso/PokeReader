@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 -m unittest discover -s tests -v
+      - name: Verify Chinese glyph coverage, pixel bounds and UTF-8 clipping
+        run: |
+          python3 tools/build_zh_font.py
+          cc -std=c11 -no-pie -Wall -Wextra -Werror -Itests/mock -I3gx/includes tests/test_zh_text.c 3gx/sources/ov.c -o /tmp/test-zh-text
+          /tmp/test-zh-text
       - name: Exercise SD journal interruptions
         run: |
           cc -std=c11 -Wall -Wextra -Wno-pointer-to-int-cast -Itests/mock -I3gx/includes tests/test_time_lock_io.c 3gx/sources/time_lock_io.c -o /tmp/test-time-lock-io
@@ -63,6 +68,7 @@ jobs:
           } > out/build-info.txt
           cp baseline-build.txt out/
           cp docs/time-lock-development.zh-CN.md out/README-zh-CN.md
+          cp docs/zh-CN.md docs/zh-font-licenses.txt LICENSE out/
           cp profiles/manifest.json out/adapter-status.json
 
       - name: Upload Artifacts

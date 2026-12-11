@@ -16,17 +16,12 @@ use crate::{
 use once_cell::unsync::Lazy;
 
 fn gen7_specific_help() {
-    pnp::println!("SOS Controls:");
-    pnp::println!("[X] + [Right]:");
-    pnp::println!("   Set Caller slot to");
-    pnp::println!("   the current ally.");
-    pnp::println!("   Use this when you");
-    pnp::println!("   faint the caller.");
+    pnp::println!("SOS 求援");
+    pnp::println!("X+右 将援军设为呼叫者");
+    pnp::println!("原呼叫者倒下时使用");
     pnp::println!("");
-    pnp::println!("[X] + [Up]/[Down]:");
-    pnp::println!("   Manually change");
-    pnp::println!("   the caller slot.");
-    pnp::println!("   (Not recommended)");
+    pnp::println!("X+上/下 手动切换呼叫者");
+    pnp::println!("通常无需手动切换");
     pnp::println!("");
 }
 
@@ -60,16 +55,16 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<Gen7View>] = &[
-    MenuOption::new(Gen7View::Rng, "RNG"),
-    MenuOption::new(Gen7View::Daycare, "Daycare"),
-    MenuOption::new(Gen7View::WildPokemon, "Wild"),
-    MenuOption::new(Gen7View::Sos, "SOS"),
-    MenuOption::new(Gen7View::Party, "Party"),
-    MenuOption::new(Gen7View::Box, "Box"),
-    MenuOption::new(Gen7View::Pelago, "Pelago"),
-    MenuOption::new(Gen7View::Citra, "Citra"),
-    MenuOption::new(Gen7View::TimeControl, "Time control (dev)"),
-    MenuOption::new(Gen7View::HelpMenu, "Help"),
+    MenuOption::new(Gen7View::Rng, "乱数"),
+    MenuOption::new(Gen7View::Daycare, "寄放屋"),
+    MenuOption::new(Gen7View::WildPokemon, "野生宝可梦"),
+    MenuOption::new(Gen7View::Sos, "SOS 求援"),
+    MenuOption::new(Gen7View::Party, "队伍"),
+    MenuOption::new(Gen7View::Box, "盒子"),
+    MenuOption::new(Gen7View::Pelago, "宝可度假地"),
+    MenuOption::new(Gen7View::Citra, "Citra 计时"),
+    MenuOption::new(Gen7View::TimeControl, "时间控制"),
+    MenuOption::new(Gen7View::HelpMenu, "帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {

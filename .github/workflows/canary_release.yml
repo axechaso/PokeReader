@@ -39,3 +39,5 @@ jobs:
             out/default.3gx
             out/PokeReader-Time.3dsx
             docs/time-lock-development.zh-CN.md
+            docs/zh-CN.md
+            docs/zh-font-licenses.txt

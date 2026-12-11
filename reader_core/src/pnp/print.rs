@@ -1,7 +1,6 @@
 use super::bindings;
 
-/// Set the max line length.
-/// Printed lines with a longer length will be truncated.
+/// Legacy hint for fixed-width hosts. The Chinese overlay measures UTF-8 text in pixels.
 pub fn set_print_max_len(max_len: u32) {
     unsafe { bindings::host_set_print_max_len(max_len) }
 }

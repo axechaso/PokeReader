@@ -20,15 +20,21 @@ static u8 stack[0x1000] __attribute__((aligned(8)));
 void run_hook(u32 _1, u32 _2, u32 _3, u32 _4, u32 screenId, u32 swap, u8 *fb_a, u8 *fb_b, u32 stride, u32 format)
 {
     bool isTopScreen = screenId == 0;
+    u32 columns = 0;
     if (isTopScreen)
     {
         scan_input();
         sample_pause_controls();
         run_frame();
-        draw_to_screen(screenId, fb_a, stride, format);
+        columns = draw_to_screen(screenId, fb_a, stride, format);
     }
 
-    svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)fb_a, SCREEN_WIDTH * SCREEN_HEIGHT);
+    // Keep the normal flush when hidden. The framebuffer is column-major,
+    // so extend it just far enough to cover the visible overlay.
+    u32 flush_size = SCREEN_WIDTH * SCREEN_HEIGHT;
+    if ((stride == 480 || stride == 720) && columns * stride > flush_size)
+        flush_size = columns * stride;
+    svcFlushProcessDataCache(CUR_PROCESS_HANDLE, (u32)fb_a, flush_size);
     // Thanks to https://github.com/44670/NTR/blob/c764c0f68c08f3518a9f284f5fda1bf3b2636123/source/plg.c#L868-L870
     if (isTopScreen && fb_a != fb_b && fb_b != 0)
     {

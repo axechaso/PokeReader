@@ -13,8 +13,8 @@ impl SubMenu {
     }
 
     fn draw_header(&self) {
-        pnp::println!("Slot {}", self.counter.value());
-        pnp::println!("[v] Next | Prev [^]");
+        pnp::println!("位置 {}", self.counter.value());
+        pnp::println!("方向键上/下切换位置");
         pnp::println!("");
     }
 
