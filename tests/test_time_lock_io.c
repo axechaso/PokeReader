@@ -93,7 +93,28 @@ s32 tl_preset_edit(u64 title, const u8 *in, u32 len, s32 field, s32 delta, u8 *o
     memcpy(out, in, len); return len;
 }
 
+static void check_ultra_moon_paths(void) {
+    const u64 title = 0x00040000001B5100ULL;
+    const char *primary = "/3ds/PokeReader/time-lock/00040000001B5100.ini";
+    const char *backup = "/3ds/PokeReader/time-lock/00040000001B5100.bak";
+    u8 data[512];
+    reset(false);
+    assert(host_tl_load(title, 0, data, sizeof(data)) == 0);
+    assert(host_tl_load(title, 1, data, sizeof(data)) == 0);
+    assert(host_tl_save(title, (const u8 *)"GOOD-one", 8) == 0);
+    assert(host_tl_save(title, (const u8 *)"GOOD-two", 8) == 0);
+    assert(find(primary) >= 0 && find(backup) >= 0);
+    assert(find("/3ds/PokeReader/time-lock/00040000001B5100.tmp") < 0);
+    assert(host_tl_load(title, 0, data, sizeof(data)) == 8 && !memcmp(data, "GOOD-two", 8));
+    assert(host_tl_load(title, 1, data, sizeof(data)) == 8 && !memcmp(data, "GOOD-one", 8));
+    assert(host_tl_export(title, 0xFEDCBA9876543210ULL, data, 8) == 0);
+    assert(find("/3ds/PokeReader/time-lock/logs/00040000001B5100-FEDCBA9876543210.csv") >= 0);
+    assert(host_tl_export(title, 1, data, 8) == 0);
+    assert(find("/3ds/PokeReader/time-lock/logs/00040000001B5100-0000000000000001.csv") >= 0);
+}
+
 int main(void) {
+    check_ultra_moon_paths();
     unsigned tested = 0;
     for (int corrupt = 0; corrupt <= 1; ++corrupt) {
         reset(corrupt);

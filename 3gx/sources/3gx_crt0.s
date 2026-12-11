@@ -17,8 +17,11 @@ _start:
 __service_ptr:
     .word 0 @ Pointer to service handle override list -- necessary to use some of ctrulib functions
 startup:
-    @ Save return address
-    mov     r4, lr
+    @ The loader can enter with SP = 4 mod 8. Give C and Rust an AAPCS32
+    @ stack while retaining the loader's exact frame and return address.
+    push    {r4, lr}
+    mov     r4, sp
+    bic     sp, sp, #7
 
     @ Clear the BSS section
     ldr     r0, =__bss_start__
@@ -27,11 +30,12 @@ startup:
     bl      ClearMem
 
     @ Jump to plugin init code
-    ldr     R0, [SP]
+    ldr     r0, [r4, #8]    @ original [sp], before push and alignment
     bl      main
 
     @ Jump back to plugin loader hook
-    mov     pc, r4
+    mov     sp, r4
+    pop     {r4, pc}
 
 @---------------------------------------------------------------------------------
 @ Clear memory to 0x00 if length != 0
