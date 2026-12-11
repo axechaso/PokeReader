@@ -6,6 +6,7 @@ use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use time_lock_core::{
     clock::{Clock, Mode},
     date::{from_1900_ms, to_1900_ms, DateTime},
+    gen7::Gen7Profile,
     preset::{Preset, MAX_PRESET_BYTES, TITLES},
     trace::{Event, Observation, Trace},
 };
@@ -43,7 +44,7 @@ static PLATFORM_READY: AtomicBool = AtomicBool::new(false);
 static mut LAST_Y_GAME_TIME_CACHE: u64 = u64::MAX;
 static Y_FRAMES: YFrames = YFrames::new();
 static mut Y_SEED_CLOCK: YSeedClock = YSeedClock { target_ms: None };
-static mut GEN7_SEED_OVERRIDE: Option<Gen7SeedInputs> = None;
+static mut GEN7_SEED_OVERRIDE: Option<Gen7SeedCapture> = None;
 static mut LAST_GEN7_SEED: Option<Gen7SeedCapture> = None;
 
 const Y_TITLE_ID: u64 = 0x0004000000055E00;
@@ -82,20 +83,41 @@ pub(crate) struct Gen7SeedInputs {
     pub ticks: u64,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Gen7SeedCapture {
     pub used: Gen7SeedInputs,
-    pub locked: bool,
+    // Snapshot the offset at seeding. A later edit is for the next launch.
+    pub locked_offset_ms: Option<u32>,
 }
 
-fn gen7_preset_inputs(preset: &Preset, at_launch: bool) -> Option<Gen7SeedInputs> {
+impl Gen7SeedCapture {
+    pub(crate) fn profile(self, game_start_ms: u64) -> Option<(DateTime, Gen7Profile)> {
+        let (start_ms, offset_ms) = if let Some(offset) = self.locked_offset_ms {
+            (self.used.calendar_ms.checked_sub(u64::from(offset))?, offset)
+        } else {
+            // Use the original Citra page's whole-second launch estimate, including
+            // the 3GX flash delay. Never wrap an offset too large for TimeFinder.
+            let start = (game_start_ms / 1000 * 1000).saturating_sub(1000);
+            let offset = self.used.calendar_ms.checked_sub(start)?;
+            (start, u32::try_from(offset).ok()?)
+        };
+        let start = DateTime::from_epoch_ms(start_ms.try_into().ok()?).ok()?;
+        // Both PokeReader's original display and Profile7 use the low word.
+        Some((start, Gen7Profile { tick: self.used.ticks as u32, offset_ms }))
+    }
+}
+
+fn gen7_preset_inputs(preset: &Preset, at_launch: bool) -> Option<Gen7SeedCapture> {
     if !preset.enabled || preset.initial_mode != Mode::Frozen || (at_launch && !preset.reuse) {
         return None;
     }
     let profile = preset.gen7?;
-    Some(Gen7SeedInputs {
-        calendar_ms: profile.calendar_ms(preset.target).ok()?,
-        ticks: u64::from(profile.tick),
+    Some(Gen7SeedCapture {
+        used: Gen7SeedInputs {
+            calendar_ms: profile.calendar_ms(preset.target).ok()?,
+            ticks: u64::from(profile.tick),
+        },
+        locked_offset_ms: Some(profile.offset_ms),
     })
 }
 
@@ -115,11 +137,11 @@ pub(crate) fn observe_gen7_seed_inputs(native: Gen7SeedInputs) -> Option<Gen7See
         let _guard = Guard::lock();
         unsafe {
             let override_inputs = GEN7_SEED_OVERRIDE;
-            LAST_GEN7_SEED = Some(Gen7SeedCapture {
-                used: override_inputs.unwrap_or(native),
-                locked: override_inputs.is_some(),
-            });
-            override_inputs
+            LAST_GEN7_SEED = Some(override_inputs.unwrap_or(Gen7SeedCapture {
+                used: native,
+                locked_offset_ms: None,
+            }));
+            override_inputs.map(|capture| capture.used)
         }
     };
     observe(Event::SeedInput, i64::try_from(native.calendar_ms).unwrap_or(-1), native.ticks);
@@ -413,6 +435,7 @@ struct Editor {
     dirty: bool,
     fault: bool,
     profile_digit: u32,
+    capture_failed: bool,
 }
 
 impl Editor {
@@ -433,6 +456,7 @@ impl Editor {
             dirty: false,
             fault: false,
             profile_digit: 0,
+            capture_failed: false,
         }
     }
 
@@ -488,6 +512,65 @@ impl Editor {
         self.message = "Edited; A saves preset";
     }
 
+    fn save(&mut self, preset: Preset) -> bool {
+        if !save_preset(preset) {
+            self.message = "Save failed; previous preset kept";
+            return false;
+        }
+        self.preset = preset;
+        self.dirty = false;
+        self.capture_failed = false;
+        self.message = "Preset saved";
+        set_y_seed_preset(&preset);
+        if crate::gen7::seed_hook_installed() {
+            let _guard = Guard::lock();
+            unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&preset, false) };
+        }
+        true
+    }
+
+    fn update_capture(&mut self, start: DateTime, profile: Gen7Profile, save: bool) -> &'static str {
+        const SAVED: &str = "Pair saved. Set time in Time control.";
+        // Repeated taps must not reset a search result already entered for this pair.
+        if !self.dirty
+            && self.preset.gen7 == Some(profile)
+            && gen7_preset_inputs(&self.preset, true).is_some()
+        {
+            return SAVED;
+        }
+        if save {
+            let preset = Preset {
+                target: start,
+                gen7: Some(profile),
+                enabled: true,
+                initial_mode: Mode::Frozen,
+                reuse: true,
+                ..self.preset
+            };
+            if self.save(preset) {
+                self.field = 0;
+                self.profile_digit = 0;
+                self.reset_preview();
+                return SAVED;
+            }
+            self.capture_failed = true;
+        }
+        if self.capture_failed {
+            "Save failed. A to retry."
+        } else {
+            "A: Lock pair and save launch time"
+        }
+    }
+
+    fn reset_preview(&mut self) {
+        let result = self.preview.start_session(
+            self.preset.target.to_epoch_ms().unwrap_or(0),
+            self.preset.initial_mode,
+            tick(),
+        );
+        self.fault = result.is_err();
+    }
+
     fn update(&mut self) {
         if pnp::is_just_pressed(Button::L) {
             self.move_field(-1);
@@ -498,17 +581,7 @@ impl Editor {
         } else if pnp::is_just_pressed(Button::Ddown) {
             self.edit(-1);
         } else if pnp::is_just_pressed(Button::A) {
-            if save_preset(self.preset) {
-                set_y_seed_preset(&self.preset);
-                if crate::gen7::seed_hook_installed() {
-                    let _guard = Guard::lock();
-                    unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&self.preset, false) };
-                }
-                self.message = "Preset saved";
-                self.dirty = false;
-            } else {
-                self.message = "Save failed; previous preset kept";
-            }
+            self.save(self.preset);
         } else if pnp::is_just_pressed(Button::X) {
             let result = if self.fault {
                 Err(time_lock_core::clock::ClockError::TickRegression)
@@ -534,12 +607,7 @@ impl Editor {
                 "Step rejected; freeze preview first"
             };
         } else if pnp::is_just_pressed(Button::Select) {
-            let result = self.preview.start_session(
-                self.preset.target.to_epoch_ms().unwrap_or(0),
-                self.preset.initial_mode,
-                tick(),
-            );
-            self.fault = result.is_err();
+            self.reset_preview();
             self.message = "Preview reset; game unchanged";
         } else if pnp::is_just_pressed(Button::Y) {
             self.message = if export_trace() {
@@ -617,15 +685,25 @@ impl Editor {
     }
 }
 
+// Both menus run on the frame thread. Keep one editor so visiting Time control
+// before capturing a pair cannot later restore stale profile values.
+fn with_editor<T>(action: impl FnOnce(&mut Editor) -> T) -> T {
+    static mut EDITOR: Option<Editor> = None;
+    action(unsafe { EDITOR.get_or_insert_with(Editor::new) })
+}
+
+pub(crate) fn update_gen7_capture(start: DateTime, profile: Gen7Profile, save: bool) -> &'static str {
+    with_editor(|editor| editor.update_capture(start, profile, save))
+}
+
 pub fn update_and_draw(is_locked: bool) {
     ensure_platform_ready();
-    // Same frame-thread ownership as the existing PokeReader menus.
-    static mut EDITOR: Option<Editor> = None;
-    let editor = unsafe { EDITOR.get_or_insert_with(Editor::new) };
-    if !is_locked {
-        editor.update();
-    }
-    editor.draw(is_locked);
+    with_editor(|editor| {
+        if !is_locked {
+            editor.update();
+        }
+        editor.draw(is_locked);
+    });
 }
 
 /// Shared preset editor ABI for the native 3DS configurator. Returns byte count or -1.
@@ -822,13 +900,84 @@ mod tests {
         preset.enabled = true;
         assert_eq!(
             gen7_preset_inputs(&preset, true),
-            Some(Gen7SeedInputs { calendar_ms: 822_340_055, ticks: 0x041D9CB9 })
+            Some(Gen7SeedCapture {
+                used: Gen7SeedInputs { calendar_ms: 822_340_055, ticks: 0x041D9CB9 },
+                locked_offset_ms: Some(55),
+            })
         );
         preset.reuse = false;
         assert_eq!(gen7_preset_inputs(&preset, true), None);
         assert!(gen7_preset_inputs(&preset, false).is_some());
         preset.initial_mode = Mode::Running;
         assert_eq!(gen7_preset_inputs(&preset, false), None);
+    }
+
+    #[test]
+    fn gen7_capture_matches_the_original_display_and_survives_a_new_launch() {
+        let native = Gen7SeedCapture {
+            used: Gen7SeedInputs { calendar_ms: 822_342_247, ticks: 0xA1B2_C3D4_0038_EAC2 },
+            locked_offset_ms: None,
+        };
+        let (start, profile) = native.profile(822_341_739).unwrap();
+        assert_eq!(start, DateTime::parse("2000-01-10T12:25:40.000").unwrap());
+        assert_eq!(profile, Gen7Profile { tick: 0x0038_EAC2, offset_ms: 2247 });
+        assert_eq!(profile.calendar_ms(start), Ok(native.used.calendar_ms));
+        // 3DSTimeFinder v1.1.0 SHA256::hash with the high word cleared.
+        assert_eq!(profile.initial_seed(start), Ok(0x80E1_7FB4));
+        for (title, _, _) in TITLES.into_iter().skip(4) {
+            let mut preset = Preset::new(title);
+            preset.target = start;
+            preset.gen7 = Some(profile);
+            preset.enabled = true;
+            let saved = format!("{}", preset);
+            let mut loaded = Preset::parse(saved.as_bytes(), title).unwrap();
+            let applied = gen7_preset_inputs(&loaded, true).unwrap();
+            assert_eq!(applied.used.ticks, 0x0038_EAC2);
+            assert_eq!(applied.used.calendar_ms, native.used.calendar_ms);
+            assert_eq!(applied.profile(1_234_567_890), Some((start, profile)));
+            loaded.target = start.edit(5, 1).unwrap();
+            let next = gen7_preset_inputs(&loaded, true).unwrap();
+            assert_eq!(next.used.calendar_ms, native.used.calendar_ms + 1000);
+            assert_eq!(next.profile(0), Some((loaded.target, profile)));
+            assert_eq!(applied.profile(0), Some((start, profile)));
+        }
+    }
+
+    #[test]
+    fn gen7_capture_checks_boundaries_without_wrapping_the_offset() {
+        let mut sample = Gen7SeedCapture {
+            used: Gen7SeedInputs { calendar_ms: 55, ticks: 0x0038_EAC2 },
+            locked_offset_ms: None,
+        };
+        let (start, profile) = sample.profile(700).unwrap();
+        assert_eq!(start, DateTime::EPOCH);
+        assert_eq!(profile.offset_ms, 55);
+        assert_eq!(profile.tick as u64, sample.used.ticks);
+        assert_eq!(sample.profile(2000), None);
+        sample.used.calendar_ms = u64::from(u32::MAX) + 1;
+        assert_eq!(sample.profile(0), None);
+        sample.used.calendar_ms = 86_400_005;
+        let (start, profile) = sample.profile(86_400_002).unwrap();
+        assert_eq!(start, DateTime::parse("2000-01-01T23:59:59.000").unwrap());
+        assert_eq!(profile.offset_ms, 1005);
+        assert_eq!(profile.calendar_ms(start), Ok(86_400_005));
+    }
+
+    #[test]
+    #[cfg(feature = "test_stubs")]
+    fn gen7_capture_failed_save_keeps_the_editor_and_draft() {
+        let mut editor = Editor::new();
+        editor.preset = Preset::new(0x00040000001B5000);
+        editor.edit(1);
+        let draft = editor.preset;
+        let preview = editor.preview;
+        let profile = Gen7Profile { tick: 0x0038_EAC2, offset_ms: 2247 };
+        let message = editor.update_capture(DateTime::EPOCH, profile, true);
+        assert!(message.contains("failed"));
+        assert_eq!(editor.preset, draft);
+        assert_eq!(editor.preview, preview);
+        assert!(editor.dirty);
+        assert!(editor.update_capture(DateTime::EPOCH, profile, false).contains("failed"));
     }
 
     #[test]

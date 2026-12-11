@@ -171,7 +171,7 @@ fn run_frame(reader: Gen7Reader) {
             draw_sos(&reader, &mut state.sos_rng, caller_slot as u32, correction_value);
         }
         Gen7View::Box => draw_pkx(&reader.box_pkm(), PkxType::Tame),
-        Gen7View::SeedInputs => draw_seed_inputs(),
+        Gen7View::SeedInputs => draw_seed_inputs(is_locked),
         Gen7View::Party => {
             let slot = state.party_menu.update_and_draw(is_locked);
             draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
