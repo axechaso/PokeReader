@@ -234,7 +234,7 @@ pub fn draw_controls_help() {
     if mode == Some(true) {
         pnp::println!("L+R: Pause");
         pnp::println!("L: Resume   R: Step");
-        if crate::gen6::y_seed_hook_installed() {
+        if crate::gen6::seed_hook_installed() {
             pnp::println!("A+L: Confirm & run");
             pnp::println!("A+R: Confirm & step");
         }
@@ -285,7 +285,7 @@ pub fn draw_header<T: Eq>(main_menu: T, current_view: T, is_locked: bool) {
         pnp::println!("<- Back / Lock X+Y");
     }
 
-    if crate::gen6::y_seed_hook_installed() && pnp::g6_pause_mode() == Some(true) {
+    if crate::gen6::seed_hook_installed() && pnp::g6_pause_mode() == Some(true) {
         pnp::println!("Seed frame: {}", crate::time_lock::y_seed_frame());
     } else {
         pnp::println!("");

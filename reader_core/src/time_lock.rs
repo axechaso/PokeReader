@@ -261,18 +261,20 @@ fn ensure_platform_ready() -> bool {
 }
 
 fn set_y_seed_preset(preset: &Preset) {
-    if crate::gen6::y_seed_hook_installed() && PLATFORM_READY.load(Ordering::Acquire) {
+    if crate::gen6::seed_hook_installed() && PLATFORM_READY.load(Ordering::Acquire) {
         let _guard = Guard::lock();
         unsafe { Y_SEED_CLOCK.set_preset(preset) };
     }
 }
 
-pub fn load_y_seed_preset_on_frame() {
+pub fn load_gen6_seed_preset_on_frame() {
     static mut LOADED: bool = false;
-    if crate::gen6::y_seed_hook_installed() && !unsafe { LOADED } && ensure_platform_ready() {
+    if crate::gen6::seed_hook_installed() && !unsafe { LOADED } && ensure_platform_ready() {
         unsafe { LOADED = true };
-        let (preset, _) = load_preset(Y_TITLE_ID);
-        set_y_seed_preset(&preset);
+        let (preset, _) = load_preset(pnp::title_id());
+        if preset.reuse {
+            set_y_seed_preset(&preset);
+        }
     }
 }
 
@@ -300,7 +302,7 @@ pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
 }
 
 fn y_seed_clock_active() -> bool {
-    if !crate::gen6::y_seed_hook_installed() || !PLATFORM_READY.load(Ordering::Acquire) {
+    if !crate::gen6::seed_hook_installed() || !PLATFORM_READY.load(Ordering::Acquire) {
         return false;
     }
     let _guard = Guard::lock();
@@ -384,7 +386,7 @@ fn export_trace() -> bool {
         }
     };
     let clock_mode = if y_seed_clock_active() {
-        "y-seed-frames"
+        if pnp::title_id() == Y_TITLE_ID { "y-seed-frames" } else { "gen6-seed-frames" }
     } else if gen7_seed_clock_active() {
         "gen7-time-finder"
     } else {
@@ -675,8 +677,8 @@ impl Editor {
         } else {
             pnp::println!("B step; SELECT reset; Y export log");
         }
-        if crate::gen6::y_seed_hook_installed() {
-            pnp::println!("Y seed clock needs Request + Frozen");
+        if crate::gen6::seed_hook_installed() {
+            pnp::println!("Seed clock needs Request + Frozen");
         }
         pnp::println!("{}", self.message);
         if is_locked {

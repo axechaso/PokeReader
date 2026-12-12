@@ -71,6 +71,7 @@ unsafe fn get_state() -> &'static mut PersistedState {
 
 pub fn run_oras_frame() {
     pnp::set_print_max_len(23);
+    crate::time_lock::load_gen6_seed_preset_on_frame();
 
     let reader = Gen6Reader::oras();
 

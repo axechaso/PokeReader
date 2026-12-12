@@ -10,7 +10,7 @@ This information can be used to RNG shiny and high IV Pokemon, similar to lua sc
 
 ## Time-control development build
 
-This fork adds a **Time control (dev)** menu, per-game date presets, seed diagnostics, an offline clock laboratory, and a native `.3dsx` preset editor. In Pokémon Y update 5, an enabled Frozen preset sets a starting time for MT seeding. Time spent running at the title screen counts toward the next seed. Pressing B to return to the title continues that clock. Each completed MT initialization starts a new advance count, including when the game produces the same seed again.
+This fork adds a **Time control (dev)** menu, per-game date presets, seed diagnostics, an offline clock laboratory, and a native `.3dsx` preset editor. In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), an enabled Frozen preset sets a starting time for MT seeding. Each game loads its own preset. Time spent running at the title screen counts toward the next seed. Pressing B to return to the title continues that clock. Each completed MT initialization starts a new advance count, including when the game produces the same seed again.
 
 On recognized Gen 7 update-2 builds, open **Seed Inputs** on a native launch and press **A** to save that launch's Tick and Offset. Copy the **3DSTimeFinder profile** line into the tool once. For each search result, change only **Start time** in **Time control (dev)**, check **Expected seed**, save with **A**, and soft reset. See the [Gen 7 Time Finder guide](docs/gen7-timefinder.zh-CN.md).
 

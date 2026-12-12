@@ -54,7 +54,7 @@ pub struct Gen6Rng {
 
 impl Gen6Rng {
     pub fn update(&mut self, reader: &Gen6Reader) {
-        if hook::y_seed_hook_installed() {
+        if hook::seed_hook_installed() {
             self.update_y(reader);
             return;
         }
