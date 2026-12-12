@@ -285,6 +285,10 @@ pub fn draw_header<T: Eq>(main_menu: T, current_view: T, is_locked: bool) {
         pnp::println!("<- Back / Lock X+Y");
     }
 
+    draw_seed_frame();
+}
+
+pub fn draw_seed_frame() {
     if crate::gen6::seed_hook_installed() && pnp::g6_pause_mode() == Some(true) {
         pnp::println!("Seed frame: {}", crate::time_lock::y_seed_frame());
     } else {

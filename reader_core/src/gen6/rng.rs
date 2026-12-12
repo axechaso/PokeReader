@@ -45,6 +45,7 @@ fn completed_snapshot<T>(
 
 #[derive(Default)]
 pub struct Gen6Rng {
+    seed_hash: once_cell::unsync::OnceCell<u32>,
     observed_seed: Option<u32>,
     mt: RngWrapper<MT>,
     tinymt: RngWrapper<TinyMT>,
@@ -53,6 +54,14 @@ pub struct Gen6Rng {
 }
 
 impl Gen6Rng {
+    // The console hash is constant. Read it only when the RNG page needs it.
+    pub fn seed_hash(&self) -> u32 {
+        *self.seed_hash.get_or_init(|| {
+            let hash = super::game_lib::get_seed_hash();
+            hash as u32 ^ (hash >> 32) as u32
+        })
+    }
+
     pub fn update(&mut self, reader: &Gen6Reader) {
         if hook::seed_hook_installed() {
             self.update_y(reader);

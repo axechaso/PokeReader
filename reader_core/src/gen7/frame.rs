@@ -1,5 +1,5 @@
 use super::{
-    draw::{draw_seed_inputs, draw_daycare, draw_header, draw_pkx, draw_rng, draw_sos, PkxType},
+    draw::{draw_daycare, draw_pkx, draw_rng, draw_sos, PkxType},
     hook,
     reader::Gen7Reader,
 };
@@ -42,9 +42,8 @@ enum Gen7View {
     Party,
     Box,
     Pelago,
-    SeedInputs,
+    SeedRng,
     HelpMenu,
-    TimeControl,
 }
 
 struct PersistedState {
@@ -52,6 +51,7 @@ struct PersistedState {
     sos_rng: RngWrapper<Sfmt32>,
     show_view: ShowView,
     view: Gen7View,
+    seed_keys: crate::seed_menu::Shortcuts,
     main_menu: Menu<Gen7View>,
     help_menu: HelpMenu,
     wild_menu: SubMenu,
@@ -68,8 +68,7 @@ const MENU: &[MenuOption<Gen7View>] = &[
     MenuOption::new(Gen7View::Party, "Party"),
     MenuOption::new(Gen7View::Box, "Box"),
     MenuOption::new(Gen7View::Pelago, "Pelago"),
-    MenuOption::new(Gen7View::SeedInputs, "Seed Inputs"),
-    MenuOption::new(Gen7View::TimeControl, "Time control (dev)"),
+    MenuOption::new(Gen7View::SeedRng, "Seed RNG"),
     MenuOption::new(Gen7View::HelpMenu, "Help"),
 ];
 
@@ -84,6 +83,7 @@ unsafe fn get_state() -> &'static mut PersistedState {
         wild_menu: SubMenu::new(1, 4),
         sos_menu: SubMenuCapture::new(1, 4),
         help_menu: HelpMenu::new(gen7_specific_help),
+        seed_keys: Default::default(),
         main_menu: Menu::new(MENU),
     });
     Lazy::force_mut(&mut STATE)
@@ -148,8 +148,7 @@ fn run_frame(reader: Gen7Reader) {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = state.main_menu.next_view(Gen7View::MainMenu, state.view);
-    draw_header(Gen7View::MainMenu, state.view, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, Gen7View::MainMenu, state.view, Gen7View::SeedRng, is_locked);
 
     match state.view {
         Gen7View::Rng if state.main_rng.last_seed.is_some() => draw_rng(&reader, &state.main_rng.sfmt),
@@ -171,7 +170,7 @@ fn run_frame(reader: Gen7Reader) {
             draw_sos(&reader, &mut state.sos_rng, caller_slot as u32, correction_value);
         }
         Gen7View::Box => draw_pkx(&reader.box_pkm(), PkxType::Tame),
-        Gen7View::SeedInputs => draw_seed_inputs(is_locked),
+        Gen7View::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen7, is_locked),
         Gen7View::Party => {
             let slot = state.party_menu.update_and_draw(is_locked);
             draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
@@ -181,7 +180,6 @@ fn run_frame(reader: Gen7Reader) {
             draw_pkx(&reader.pelago_pkm((slot - 1) as u32), PkxType::Wild)
         }
         Gen7View::HelpMenu => state.help_menu.update_and_draw(is_locked),
-        Gen7View::TimeControl => crate::time_lock::update_and_draw(is_locked),
         Gen7View::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();
