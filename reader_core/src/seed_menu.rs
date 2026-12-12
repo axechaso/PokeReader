@@ -13,13 +13,12 @@ pub enum Game {
     Gen7,
 }
 
-// The editor owns left/right until the user saves or cancels.
+// Left always follows menu navigation, including when a draft is open.
 pub fn navigate<T: Copy + Eq>(menu: &Menu<T>, main: T, current: T, seed_rng: T, locked: bool) -> T {
-    let next = if current == seed_rng && time_lock::seed_time_editing() {
-        current
-    } else {
-        menu.next_view(main, current)
-    };
+    let next = menu.next_view(main, current);
+    if current == seed_rng && next == main && time_lock::seed_time_editing() {
+        time_lock::seed_time_editor(Some(Action::Cancel));
+    }
     if next != seed_rng {
         draw_header(main, next, locked);
     }
@@ -39,14 +38,17 @@ impl fmt::Display for Seconds {
     }
 }
 
-fn edit_action() -> Option<Action> {
+fn edit_action(released: Option<Button>) -> Option<Action> {
+    match released {
+        Some(Button::X) => return Some(Action::Adjust(-10)),
+        Some(Button::Y) => return Some(Action::Adjust(10)),
+        Some(Button::Ddown) => return Some(Action::Adjust(-1)),
+        _ => {}
+    }
     [
         (Button::L, Action::PreviousField),
         (Button::R, Action::NextField),
         (Button::Dup, Action::Adjust(1)),
-        (Button::Ddown, Action::Adjust(-1)),
-        (Button::Dleft, Action::Adjust(-10)),
-        (Button::Dright, Action::Adjust(10)),
         (Button::A, Action::Save),
         (Button::B, Action::Cancel),
     ]
@@ -54,26 +56,26 @@ fn edit_action() -> Option<Action> {
     .find_map(|(key, action)| pnp::is_just_pressed(key).then_some(action))
 }
 
-// X and Y also form the menu-lock chord. Commit an individual key only
-// on release, and cancel it if a second button joins the press.
+// Delay the individual keys of X+Y and Gen 6 Y+Down until release.
+// Once a chord is detected, neither key may trigger a single-key action.
 #[derive(Default)]
 pub struct Shortcuts(Option<Button>);
 
 impl Shortcuts {
-    fn released(&mut self, locked: bool, editing: bool) -> Option<Button> {
-        if locked || editing {
+    fn released(&mut self, locked: bool) -> Option<Button> {
+        let pressed = [Button::X, Button::Y, Button::Ddown]
+            .into_iter()
+            .find(|&key| pnp::is_just_pressed(key));
+        self.update(pnp::current_buttons(), pressed, locked)
+    }
+
+    fn update(&mut self, held: u32, pressed: Option<Button>, locked: bool) -> Option<Button> {
+        if locked {
             self.0 = None;
-        } else if let Some(key) = self.0 {
-            if !pnp::is_pressing(0xfffu32) {
-                return self.0.take();
-            }
-            if pnp::is_pressing(0xfff ^ u32::from(key)) {
-                self.0 = None;
-            }
-        } else {
-            self.0 = [Button::X, Button::Y]
-                .into_iter()
-                .find(|&key| pnp::is_just_pressed(key));
+        } else if held == 0 {
+            return self.0.take();
+        } else if self.0.map_or(true, |key| held != key) {
+            self.0 = pressed.filter(|&key| held == key);
         }
         None
     }
@@ -97,11 +99,11 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     let measured = capture.and_then(|c| c.profile(pnp::game_start_ms()));
     let native = capture.is_some_and(|c| c.locked_offset_ms.is_none());
     let view = time_lock::seed_time_editor(None);
-    let released = keys.released(menu_locked, view.editing);
+    let released = keys.released(menu_locked);
     let action = if menu_locked {
         None
     } else if view.editing {
-        edit_action()
+        edit_action(released)
     } else if supported && pnp::is_just_pressed(Button::A) {
         Some(Action::Begin)
     } else if view.enabled && released == Some(Button::X) {
@@ -116,7 +118,7 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     if menu_locked {
         pnp::println!("Seed RNG   X+Y: Unlock menu");
     } else if view.editing {
-        pnp::println!("Seed RNG   B: Cancel edit");
+        pnp::println!("Seed RNG   <- Discard & back");
     } else {
         pnp::println!("Seed RNG   <- Back   X+Y: Lock menu");
     }
@@ -167,7 +169,8 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         if view.editing {
             pnp::println!("Field: {:?}", view.field);
             pnp::println!("L/R: Field   Up/Down: +1/-1");
-            pnp::println!("Left/Right: -10/+10   A: Save & lock");
+            pnp::println!("X: -10   Y: +10");
+            pnp::println!("A: Save & lock   B: Cancel");
         } else {
             if supported {
                 pnp::println!("A: Edit time");
@@ -200,4 +203,33 @@ fn draw_profile(label: &str, profile: Gen7Profile) {
         profile.tick,
         profile.offset_ms
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_keys_fire_once_on_release() {
+        let mut keys = Shortcuts::default();
+        for (key, expected) in [(Button::X, -10), (Button::Y, 10), (Button::Ddown, -1)] {
+            assert_eq!(keys.update(key.into(), Some(key), false), None);
+            assert_eq!(keys.update(key.into(), None, false), None);
+            let released = keys.update(0, None, false);
+            assert!(matches!(edit_action(released), Some(Action::Adjust(n)) if n == expected));
+            assert_eq!(keys.update(0, None, false), None);
+        }
+    }
+
+    #[test]
+    fn chords_cancel_pending_actions_in_both_orders() {
+        use Button::*;
+        let mut keys = Shortcuts::default();
+        for (first, second, locked) in [(X, Y, true), (Y, X, true), (Y, Ddown, false), (Ddown, Y, false)] {
+            assert_eq!(keys.update(first.into(), Some(first), false), None);
+            assert_eq!(keys.update(first | second, None, locked), None);
+            assert_eq!(keys.update(second.into(), None, locked), None);
+            assert_eq!(keys.update(0, None, locked), None);
+        }
+    }
 }

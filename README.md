@@ -10,7 +10,7 @@ This information can be used to RNG shiny and high IV Pokemon, similar to lua sc
 
 ## Seed RNG
 
-Open **Seed RNG** to set the launch time for the current game. Press **A** to edit. **L/R** select the field, **Up/Down** add or subtract one, and **Left/Right** subtract or add ten. **A** saves and locks the time. **B** discards the edit. Press **X** outside the editor to unlock.
+Open **Seed RNG** to set the launch time for the current game. Press **A** to edit. **L/R** select the field, **Up/Down** add or subtract one, and **X/Y** subtract or add ten. **A** saves and locks the time. **B** cancels the edit on this page. **Left** discards the draft and returns to the main menu. Press **X** outside the editor to unlock.
 
 In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), waiting at the title screen advances the seed clock. Returning to the title with **B** continues the count. Press **Y+Down** to switch between **Start+Select** and **L+R** for pause. The **RNG** page shows the seed hash and save variable used with TinyFinder.
 
