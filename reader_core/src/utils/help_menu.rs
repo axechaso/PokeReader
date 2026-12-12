@@ -15,6 +15,7 @@ enum HelpView {
 pub struct HelpMenu {
     specific_help: fn() -> (),
     sub_menu: SubMenu,
+    export_result: Option<bool>,
 }
 
 impl Default for HelpMenu {
@@ -45,6 +46,7 @@ impl HelpMenu {
         Self {
             specific_help,
             sub_menu: SubMenu::new(1, 3),
+            export_result: None,
         }
     }
 
@@ -57,7 +59,20 @@ impl HelpMenu {
         match help_view {
             HelpView::Controls => draw_controls_help(),
             HelpView::SpecificControls => (self.specific_help)(),
-            HelpView::Misc => draw_misc_help(),
+            HelpView::Misc => {
+                draw_misc_help();
+                use crate::title::{loaded_title, LoadedTitle::*};
+                if matches!(loaded_title(), Ok(X | Y | Or | As | S | M | Us | Um)) {
+                    if !is_locked && pnp::is_just_pressed(pnp::Button::Y) {
+                        self.export_result = Some(crate::time_lock::export_trace());
+                    }
+                    pnp::println!("{}", match self.export_result {
+                        Some(true) => "Seed log exported",
+                        Some(false) => "Failed. Y: Retry",
+                        None => "Y: Export seed log",
+                    });
+                }
+            }
         }
     }
 }

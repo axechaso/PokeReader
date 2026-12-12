@@ -1,5 +1,5 @@
 use super::{
-    draw::{draw_daycare, draw_header, draw_pkx, draw_radar, draw_rng, draw_seed_rng, PkxType},
+    draw::{draw_daycare, draw_pkx, draw_radar, draw_rng, PkxType},
     reader::Gen6Reader,
     rng::Gen6Rng,
 };
@@ -24,13 +24,13 @@ enum XyView {
     Party,
     SeedRng,
     HelpMenu,
-    TimeControl,
 }
 
 struct PersistedState {
     rng: Gen6Rng,
     show_view: ShowView,
     view: XyView,
+    seed_keys: crate::seed_menu::Shortcuts,
     main_menu: Menu<XyView>,
     party_menu: SubMenu,
     wild_menu: SubMenu,
@@ -46,7 +46,6 @@ const MENU: &[MenuOption<XyView>] = &[
     MenuOption::new(XyView::Party, "Party"),
     MenuOption::new(XyView::SeedRng, "Seed RNG"),
     MenuOption::new(XyView::HelpMenu, "Help"),
-    MenuOption::new(XyView::TimeControl, "Time control (dev)"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {
@@ -57,6 +56,7 @@ unsafe fn get_state() -> &'static mut PersistedState {
         party_menu: SubMenu::new(1, 6),
         wild_menu: SubMenu::new(1, 5),
         help_menu: HelpMenu::default(),
+        seed_keys: Default::default(),
         main_menu: Menu::new(MENU),
         memory_ready: false,
     });
@@ -89,8 +89,7 @@ pub fn run_xy_frame() {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = state.main_menu.next_view(XyView::MainMenu, state.view);
-    draw_header(XyView::MainMenu, state.view, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, XyView::MainMenu, state.view, XyView::SeedRng, is_locked);
 
     match state.view {
         XyView::Rng => draw_rng(&reader, &state.rng),
@@ -104,9 +103,8 @@ pub fn run_xy_frame() {
             let slot = state.party_menu.update_and_draw(is_locked);
             draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
         }
-        XyView::SeedRng => draw_seed_rng(&reader, &state.rng),
+        XyView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
         XyView::HelpMenu => state.help_menu.update_and_draw(is_locked),
-        XyView::TimeControl => crate::time_lock::update_and_draw(is_locked),
         XyView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

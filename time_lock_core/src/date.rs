@@ -13,6 +13,16 @@ pub enum DateError {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DateField {
+    Year,
+    Month,
+    Day,
+    Hour,
+    Minute,
+    Second,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DateTime {
     pub year: u16,
     pub month: u8,
@@ -167,6 +177,34 @@ impl DateTime {
         })
     }
 
+    pub const fn whole_second(self) -> Self {
+        Self { millisecond: 0, ..self }
+    }
+
+    /// Wrap the chosen calendar field without carrying into the next field.
+    pub fn edit_whole_second(self, field: DateField, delta: i16) -> Result<Self, DateError> {
+        self.validate()?;
+        let mut result = self.whole_second();
+        fn wrap(value: u16, start: u16, end: u16, delta: i16) -> u16 {
+            let start = i32::from(start);
+            let width = i32::from(end) - start + 1;
+            (start + (i32::from(value) - start + i32::from(delta)).rem_euclid(width)) as u16
+        }
+        match field {
+            DateField::Year => result.year = wrap(self.year, 2000, 2099, delta),
+            DateField::Month => result.month = wrap(self.month.into(), 1, 12, delta) as u8,
+            DateField::Day => {
+                let last = days_in_month(self.year, self.month);
+                result.day = wrap(self.day.into(), 1, last.into(), delta) as u8;
+            }
+            DateField::Hour => result.hour = wrap(self.hour.into(), 0, 23, delta) as u8,
+            DateField::Minute => result.minute = wrap(self.minute.into(), 0, 59, delta) as u8,
+            DateField::Second => result.second = wrap(self.second.into(), 0, 59, delta) as u8,
+        }
+        result.day = result.day.min(days_in_month(result.year, result.month));
+        Ok(result)
+    }
+
     /// Reject an invalid destination (e.g. Feb 30); never silently clamp a date.
     pub fn edit(self, field: usize, delta: i16) -> Result<Self, DateError> {
         let mut result = self;
@@ -233,6 +271,44 @@ mod tests {
         assert!(from_1900_ms(i64::MIN).is_err());
         assert!(DateTime::from_epoch_ms(-1).is_err());
         assert!(DateTime::from_epoch_ms(MAX_MS + 1).is_err());
+    }
+
+    #[test]
+    fn whole_second_controls_wrap_without_carrying() {
+        use DateField::*;
+        let start = DateTime::parse("2024-12-31T23:59:59.873").unwrap();
+        for (field, delta, expected) in [
+            (Second, 1, "2024-12-31T23:59:00"),
+            (Second, 10, "2024-12-31T23:59:09"),
+            (Minute, 1, "2024-12-31T23:00:59"),
+            (Minute, 10, "2024-12-31T23:09:59"),
+            (Hour, 1, "2024-12-31T00:59:59"),
+            (Hour, 10, "2024-12-31T09:59:59"),
+            (Day, 1, "2024-12-01T23:59:59"),
+            (Day, 10, "2024-12-10T23:59:59"),
+            (Month, 1, "2024-01-31T23:59:59"),
+            (Month, 10, "2024-10-31T23:59:59"),
+            (Year, 10, "2034-12-31T23:59:59"),
+        ] {
+            assert_eq!(start.edit_whole_second(field, delta), DateTime::parse(expected));
+        }
+        let epoch = DateTime::EPOCH;
+        assert_eq!(epoch.edit_whole_second(Second, -1), DateTime::parse("2000-01-01T00:00:59"));
+        assert_eq!(epoch.edit_whole_second(Minute, -10), DateTime::parse("2000-01-01T00:50:00"));
+        assert_eq!(epoch.edit_whole_second(Hour, -1), DateTime::parse("2000-01-01T23:00:00"));
+        assert_eq!(epoch.edit_whole_second(Year, -1), DateTime::parse("2099-01-01T00:00:00"));
+    }
+
+    #[test]
+    fn changing_month_or_year_keeps_the_day_valid() {
+        let january = DateTime::parse("2024-01-31T12:00:00").unwrap();
+        let leap_day = DateTime::parse("2024-02-29T12:00:00").unwrap();
+        assert_eq!(january.edit_whole_second(DateField::Month, 1), Ok(leap_day));
+        assert_eq!(
+            leap_day.edit_whole_second(DateField::Year, 1),
+            DateTime::parse("2025-02-28T12:00:00"),
+        );
+        assert_eq!(january.edit(1, 1), Err(DateError::Range));
     }
 
     #[test]

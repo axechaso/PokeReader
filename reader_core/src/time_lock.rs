@@ -1,11 +1,11 @@
-//! Development UI, cache diagnostics, and the game-specific seed clocks.
-use crate::pnp::{self, Button};
+//! Seed RNG editor, cache diagnostics, and the game-specific seed clocks.
+use crate::pnp;
 use alloc::{format, string::String};
 use core::fmt::Write;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use time_lock_core::{
-    clock::{Clock, Mode},
-    date::{from_1900_ms, to_1900_ms, DateTime},
+    clock::Mode,
+    date::{from_1900_ms, to_1900_ms, DateField, DateTime},
     gen7::Gen7Profile,
     preset::{Preset, MAX_PRESET_BYTES, TITLES},
     trace::{Event, Observation, Trace},
@@ -22,7 +22,6 @@ extern "C" {
     fn host_tl_export(title: u64, session: u64, bytes: *const u8, length: u32) -> i32;
 }
 
-const TICK_HZ: u32 = 268_123_480;
 const TRACE_CAPACITY: usize = 32;
 
 struct Guard;
@@ -123,7 +122,7 @@ fn gen7_preset_inputs(preset: &Preset, at_launch: bool) -> Option<Gen7SeedCaptur
 
 pub(crate) fn prepare_gen7_seed_preset(title: u64) {
     if ensure_platform_ready() {
-        let (preset, _) = load_preset(title);
+        let preset = load_preset(title).preset;
         let _guard = Guard::lock();
         unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&preset, true) };
     }
@@ -252,7 +251,7 @@ impl YSeedClock {
     }
 }
 
-fn ensure_platform_ready() -> bool {
+pub(crate) fn ensure_platform_ready() -> bool {
     // Setup, like preset IO, is owned by the frame thread.
     if !PLATFORM_READY.load(Ordering::Acquire) && unsafe { host_tl_platform_init() } == 0 {
         PLATFORM_READY.store(true, Ordering::Release);
@@ -271,7 +270,7 @@ pub fn load_gen6_seed_preset_on_frame() {
     static mut LOADED: bool = false;
     if crate::gen6::seed_hook_installed() && !unsafe { LOADED } && ensure_platform_ready() {
         unsafe { LOADED = true };
-        let (preset, _) = load_preset(pnp::title_id());
+        let preset = load_preset(pnp::title_id()).preset;
         if preset.reuse {
             set_y_seed_preset(&preset);
         }
@@ -331,21 +330,35 @@ pub fn observe_y_game_time_cache() {
     observe(Event::GameTimeCache, i64::try_from(value).unwrap_or(-1), value);
 }
 
-fn load_preset(title: u64) -> (Preset, &'static str) {
+struct LoadedPreset {
+    preset: Preset,
+    saved: bool,
+    message: &'static str,
+}
+
+fn parse_plugin_preset(bytes: &[u8], title: u64) -> Option<Preset> {
+    let mut preset = Preset::parse(bytes, title).ok()?;
+    // Keep accepting previous INIs while using the same precision as the game editor.
+    preset.target = preset.target.whole_second();
+    Some(preset)
+}
+
+fn load_preset(title: u64) -> LoadedPreset {
     let mut buffer = [0u8; MAX_PRESET_BYTES];
     let mut had_error = false;
     for backup in 0..=1 {
         let count = unsafe { host_tl_load(title, backup, buffer.as_mut_ptr(), buffer.len() as u32) };
         if count > 0 && count as usize <= buffer.len() {
-            if let Ok(preset) = Preset::parse(&buffer[..count as usize], title) {
-                return (
+            if let Some(preset) = parse_plugin_preset(&buffer[..count as usize], title) {
+                return LoadedPreset {
                     preset,
-                    if backup == 0 {
-                        "Preset loaded"
+                    saved: true,
+                    message: if backup == 0 {
+                        ""
                     } else {
-                        "Recovered backup; save to repair"
+                        "Backup loaded. Save to repair."
                     },
-                );
+                };
             }
             had_error = true;
         } else if count < 0 {
@@ -354,17 +367,13 @@ fn load_preset(title: u64) -> (Preset, &'static str) {
     }
     let mut preset = Preset::new(title);
     if let Ok(now) = from_1900_ms(real_ms()).and_then(DateTime::from_epoch_ms) {
-        preset.target = now;
-        preset.target.millisecond = 0;
+        preset.target = now.whole_second();
     }
-    (
+    LoadedPreset {
         preset,
-        if had_error {
-            "Preset invalid/read failed; disabled"
-        } else {
-            "New preset (not saved)"
-        },
-    )
+        saved: false,
+        message: if had_error { "Preset invalid or unavailable" } else { "" },
+    }
 }
 
 fn save_preset(preset: Preset) -> bool {
@@ -375,7 +384,10 @@ fn save_preset(preset: Preset) -> bool {
     unsafe { host_tl_save(preset.title_id, bytes.as_ptr(), bytes.len() as u32) == 0 }
 }
 
-fn export_trace() -> bool {
+pub(crate) fn export_trace() -> bool {
+    if !ensure_platform_ready() {
+        return false;
+    }
     let (trace, session) = {
         let _guard = Guard::lock();
         unsafe {
@@ -404,308 +416,210 @@ fn export_trace() -> bool {
     unsafe { host_tl_export(pnp::title_id(), session, text.as_ptr(), text.len() as u32) == 0 }
 }
 
-const FIELDS: [&str; 11] = [
-    "Year",
-    "Month",
-    "Day",
-    "Hour",
-    "Minute",
-    "Second",
-    "Millisecond",
-    "Enable seed clock",
-    "Initial mode",
-    "Reuse on full boot",
-    "Preview step (ms)",
+const DATE_FIELDS: [DateField; 6] = [
+    DateField::Year,
+    DateField::Month,
+    DateField::Day,
+    DateField::Hour,
+    DateField::Minute,
+    DateField::Second,
 ];
-const STEPS: [i64; 6] = [-60_000, -1000, -1, 1, 1000, 60_000];
-const GEN7_TICK_FIELD: usize = FIELDS.len();
-const GEN7_OFFSET_FIELD: usize = GEN7_TICK_FIELD + 1;
 
-fn adjust_digit(value: u32, digit: u32, radix: u32, delta: i16) -> Option<u32> {
-    let place = radix.pow(digit);
-    let previous = (value / place) % radix;
-    let next = (previous as i32 + i32::from(delta)).rem_euclid(radix as i32) as u32;
-    (value - previous * place).checked_add(next.checked_mul(place)?)
+pub(crate) enum SeedTimeAction {
+    Begin,
+    Cancel,
+    PreviousField,
+    NextField,
+    Adjust(i16),
+    Save,
+    Unlock,
+    Capture(DateTime, Gen7Profile),
 }
 
-struct Editor {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SeedTimeResult {
+    Saved,
+    Unlocked,
+    Captured,
+    CaptureRequired,
+    SaveFailed,
+}
+
+pub(crate) struct SeedTimeView {
+    pub target: DateTime,
+    pub field: DateField,
+    pub enabled: bool,
+    pub editing: bool,
+    pub dirty: bool,
+    pub message: &'static str,
+    pub profile: Option<Gen7Profile>,
+}
+
+struct SeedTimeEditor {
     preset: Preset,
-    preview: Clock,
+    saved: bool,
+    draft: Option<DateTime>,
     field: usize,
-    step: usize,
     message: &'static str,
-    dirty: bool,
-    fault: bool,
-    profile_digit: u32,
-    capture_failed: bool,
 }
 
-impl Editor {
-    fn new() -> Self {
-        let (preset, message) = load_preset(pnp::title_id());
-        let mut preview = Clock::new(TICK_HZ).unwrap();
-        let _ = preview.start_session(
-            preset.target.to_epoch_ms().unwrap_or(0),
-            preset.initial_mode,
-            tick(),
-        );
+impl SeedTimeEditor {
+    fn new(loaded: LoadedPreset) -> Self {
         Self {
-            preset,
-            preview,
+            preset: loaded.preset,
+            saved: loaded.saved,
+            draft: None,
             field: 0,
-            step: 3,
-            message,
-            dirty: false,
-            fault: false,
-            profile_digit: 0,
-            capture_failed: false,
+            message: loaded.message,
         }
     }
 
-    fn profile_radix(&self) -> Option<(u32, u32)> {
-        match self.field {
-            GEN7_TICK_FIELD => Some((16, 8)),
-            GEN7_OFFSET_FIELD => Some((10, 10)),
-            _ => None,
+    fn enabled(&self) -> bool {
+        self.preset.enabled && self.preset.reuse && self.preset.initial_mode == Mode::Frozen
+    }
+
+    fn profile(&self) -> Option<Gen7Profile> {
+        if self.saved { self.preset.gen7 } else { None }
+    }
+
+    fn view(&self) -> SeedTimeView {
+        let target = self.draft.unwrap_or(self.preset.target);
+        SeedTimeView {
+            target,
+            field: DATE_FIELDS[self.field],
+            enabled: self.enabled(),
+            editing: self.draft.is_some(),
+            dirty: target != self.preset.target,
+            message: self.message,
+            profile: self.profile(),
         }
     }
 
-    fn move_field(&mut self, delta: isize) {
-        let count = FIELDS.len() + if self.preset.gen7.is_some() { 2 } else { 0 };
-        self.field = (self.field as isize + delta).rem_euclid(count as isize) as usize;
-        self.profile_digit = 0;
-    }
-
-    fn edit(&mut self, delta: i16) {
-        if let Some((radix, _)) = self.profile_radix() {
-            let profile = self.preset.gen7.as_mut().unwrap();
-            let value = if self.field == GEN7_TICK_FIELD { &mut profile.tick } else { &mut profile.offset_ms };
-            let Some(edited) = adjust_digit(*value, self.profile_digit, radix, delta) else {
-                self.message = "Offset exceeds 4294967295 ms";
-                return;
-            };
-            *value = edited;
-        } else if self.field < 7 {
-            match self.preset.target.edit(self.field, delta) {
-                Ok(target) => self.preset.target = target,
-                Err(_) => {
-                    self.message = "Invalid date/range; unchanged";
-                    return;
-                }
-            }
-        } else {
-            match self.field {
-                7 => self.preset.enabled = !self.preset.enabled,
-                8 => {
-                    self.preset.initial_mode = if self.preset.initial_mode == Mode::Frozen {
-                        Mode::Running
-                    } else {
-                        Mode::Frozen
-                    }
-                }
-                9 => self.preset.reuse = !self.preset.reuse,
-                _ => {
-                    self.step = (self.step as i16 + delta).rem_euclid(STEPS.len() as i16) as usize;
-                    return;
-                }
-            }
+    fn locked_preset(&self, target: DateTime, profile: Option<Gen7Profile>) -> Preset {
+        Preset {
+            target: target.whole_second(),
+            gen7: profile,
+            enabled: true,
+            initial_mode: Mode::Frozen,
+            reuse: true,
+            ..self.preset
         }
-        self.dirty = true;
-        self.message = "Edited; A saves preset";
     }
 
-    fn save(&mut self, preset: Preset) -> bool {
+    fn persist(&mut self, preset: Preset, success: SeedTimeResult, message: &'static str) -> SeedTimeResult {
         if !save_preset(preset) {
-            self.message = "Save failed; previous preset kept";
-            return false;
+            self.message = "Save failed. Try again.";
+            return SeedTimeResult::SaveFailed;
         }
         self.preset = preset;
-        self.dirty = false;
-        self.capture_failed = false;
-        self.message = "Preset saved";
+        self.saved = true;
+        self.draft = None;
+        self.message = message;
         set_y_seed_preset(&preset);
         if crate::gen7::seed_hook_installed() {
             let _guard = Guard::lock();
             unsafe { GEN7_SEED_OVERRIDE = gen7_preset_inputs(&preset, false) };
         }
-        true
+        success
     }
 
-    fn update_capture(&mut self, start: DateTime, profile: Gen7Profile, save: bool) -> &'static str {
-        const SAVED: &str = "Pair saved. Set time in Time control.";
-        // Repeated taps must not reset a search result already entered for this pair.
-        if !self.dirty
-            && self.preset.gen7 == Some(profile)
-            && gen7_preset_inputs(&self.preset, true).is_some()
-        {
-            return SAVED;
-        }
-        if save {
-            let preset = Preset {
-                target: start,
-                gen7: Some(profile),
-                enabled: true,
-                initial_mode: Mode::Frozen,
-                reuse: true,
-                ..self.preset
+    fn save_time(&mut self, target: DateTime) -> SeedTimeResult {
+        let profile = if self.preset.gen7.is_some() {
+            let Some(profile) = self.profile().or_else(sampled_gen7_profile) else {
+                self.message = "Waiting for Tick and Offset";
+                return SeedTimeResult::CaptureRequired;
             };
-            if self.save(preset) {
+            Some(profile)
+        } else {
+            None
+        };
+        self.persist(self.locked_preset(target, profile), SeedTimeResult::Saved, "Time saved for next seed")
+    }
+
+    fn unlock(&mut self) -> SeedTimeResult {
+        if !self.preset.enabled {
+            self.draft = None;
+            self.message = "Time unlocked";
+            return SeedTimeResult::Unlocked;
+        }
+        let disabled = Preset { enabled: false, ..self.preset };
+        self.persist(disabled, SeedTimeResult::Unlocked, "Time unlocked")
+    }
+
+    fn capture(&mut self, start: DateTime, profile: Gen7Profile) -> SeedTimeResult {
+        let same_pair = self.profile() == Some(profile);
+        let message = "Tick and Offset locked";
+        if same_pair && self.enabled() {
+            self.message = message;
+            return SeedTimeResult::Captured;
+        }
+        let target = if same_pair { self.preset.target } else { start };
+        self.persist(
+            self.locked_preset(target, Some(profile)),
+            SeedTimeResult::Captured,
+            message,
+        )
+    }
+
+    fn update(&mut self, action: SeedTimeAction) -> Option<SeedTimeResult> {
+        match action {
+            SeedTimeAction::Begin if self.draft.is_none() => {
+                self.draft = Some(self.preset.target);
                 self.field = 0;
-                self.profile_digit = 0;
-                self.reset_preview();
-                return SAVED;
+                self.message = "";
             }
-            self.capture_failed = true;
-        }
-        if self.capture_failed {
-            "Save failed. A to retry."
-        } else {
-            "A: Lock pair and save launch time"
-        }
-    }
-
-    fn reset_preview(&mut self) {
-        let result = self.preview.start_session(
-            self.preset.target.to_epoch_ms().unwrap_or(0),
-            self.preset.initial_mode,
-            tick(),
-        );
-        self.fault = result.is_err();
-    }
-
-    fn update(&mut self) {
-        if pnp::is_just_pressed(Button::L) {
-            self.move_field(-1);
-        } else if pnp::is_just_pressed(Button::R) {
-            self.move_field(1);
-        } else if pnp::is_just_pressed(Button::Dup) {
-            self.edit(1);
-        } else if pnp::is_just_pressed(Button::Ddown) {
-            self.edit(-1);
-        } else if pnp::is_just_pressed(Button::A) {
-            self.save(self.preset);
-        } else if pnp::is_just_pressed(Button::X) {
-            let result = if self.fault {
-                Err(time_lock_core::clock::ClockError::TickRegression)
-            } else if self.preview.mode() == Mode::Frozen {
-                self.preview.release(tick())
-            } else {
-                self.preview.freeze(tick())
-            };
-            self.message = if result.is_ok() {
-                "Preview only; game unchanged"
-            } else {
-                "Clock fault; SELECT resets preview"
-            };
-            observe(Event::PreviewCommand, -1, 0);
-        } else if pnp::is_just_pressed(Button::B) {
-            if let Some((_, digits)) = self.profile_radix() {
-                self.profile_digit = (self.profile_digit + 1) % digits;
-                return;
+            SeedTimeAction::Cancel => {
+                self.draft = None;
+                self.message = "";
             }
-            self.message = if self.preview.step(STEPS[self.step]).is_ok() {
-                "Preview step applied"
-            } else {
-                "Step rejected; freeze preview first"
-            };
-        } else if pnp::is_just_pressed(Button::Select) {
-            self.reset_preview();
-            self.message = "Preview reset; game unchanged";
-        } else if pnp::is_just_pressed(Button::Y) {
-            self.message = if export_trace() {
-                "Log exported to time-lock/logs"
-            } else {
-                "Log export failed"
-            };
-        }
-    }
-
-    fn draw(&mut self, is_locked: bool) {
-        pnp::set_print_max_len(40);
-        pnp::println!("Time control - DEVELOPMENT");
-        pnp::println!(
-            "Seed clock: {}",
-            if y_seed_clock_active() {
-                "START TIME + FRAMES"
-            } else if gen7_seed_clock_active() {
-                "3DSTIMEFINDER"
-            } else {
-                "ORIGINAL"
+            SeedTimeAction::PreviousField if self.draft.is_some() => {
+                self.field = (self.field + DATE_FIELDS.len() - 1) % DATE_FIELDS.len();
             }
-        );
-        pnp::println!(
-            "Start time{}: {}",
-            if self.dirty { "*" } else { "" },
-            self.preset.target
-        );
-        pnp::println!(
-            "Request:{}  {:?}  Reuse:{}",
-            self.preset.enabled,
-            self.preset.initial_mode,
-            self.preset.reuse
-        );
-        let now = self.preview.read(tick());
-        match now.and_then(|ms| DateTime::from_epoch_ms(ms).map_err(Into::into)) {
-            Ok(date) if !self.fault => pnp::println!("Preview {:?}: {}", self.preview.mode(), date),
-            _ => {
-                self.fault = true;
-                pnp::println!("Preview clock fault: SELECT to reset");
+            SeedTimeAction::NextField if self.draft.is_some() => {
+                self.field = (self.field + 1) % DATE_FIELDS.len();
             }
-        }
-        if let Some(profile) = self.preset.gen7 {
-            pnp::println!("Tick {:08X}   Offset {} ms", profile.tick, profile.offset_ms);
-            if let Ok(seed) = profile.initial_seed(self.preset.target) {
-                pnp::println!("Expected seed: {:08X}", seed);
+            SeedTimeAction::Adjust(delta) => {
+                if let Some(draft) = self.draft {
+                    if let Ok(target) = draft.edit_whole_second(DATE_FIELDS[self.field], delta) {
+                        self.draft = Some(target);
+                        self.message = "";
+                    }
+                }
             }
-            if !crate::gen7::seed_hook_installed() {
-                pnp::println!("Gen7 seed hook unavailable");
-            } else {
-                pnp::println!("Soft reset needs Reuse:true");
-            }
+            SeedTimeAction::Save => return self.draft.map(|target| self.save_time(target)),
+            SeedTimeAction::Unlock => return Some(self.unlock()),
+            SeedTimeAction::Capture(start, profile) => return Some(self.capture(start, profile)),
+            _ => {}
         }
-        if self.profile_radix().is_some() {
-            let field = if self.field == GEN7_TICK_FIELD { "Tick" } else { "Offset" };
-            pnp::println!("Field: {} digit {} from right", field, self.profile_digit + 1);
-        } else {
-            pnp::println!("Field: {}", FIELDS[self.field]);
-        }
-        pnp::println!("Step: {:+} ms (preview)", STEPS[self.step]);
-        pnp::println!("L/R field; Up/Down edit");
-        pnp::println!("A save; X preview freeze/run");
-        if self.profile_radix().is_some() {
-            pnp::println!("B next digit; SELECT reset; Y log");
-        } else {
-            pnp::println!("B step; SELECT reset; Y export log");
-        }
-        if crate::gen6::seed_hook_installed() {
-            pnp::println!("Seed clock needs Request + Frozen");
-        }
-        pnp::println!("{}", self.message);
-        if is_locked {
-            pnp::println!("Inputs locked (X+Y to unlock)");
-        }
+        None
     }
 }
 
-// Both menus run on the frame thread. Keep one editor so visiting Time control
-// before capturing a pair cannot later restore stale profile values.
-fn with_editor<T>(action: impl FnOnce(&mut Editor) -> T) -> T {
-    static mut EDITOR: Option<Editor> = None;
-    action(unsafe { EDITOR.get_or_insert_with(Editor::new) })
+fn sampled_gen7_profile() -> Option<Gen7Profile> {
+    let capture = last_gen7_seed_capture()?;
+    if capture.locked_offset_ms.is_some() {
+        return None;
+    }
+    capture.profile(pnp::game_start_ms()).map(|(_, profile)| profile)
 }
 
-pub(crate) fn update_gen7_capture(start: DateTime, profile: Gen7Profile, save: bool) -> &'static str {
-    with_editor(|editor| editor.update_capture(start, profile, save))
+// Only the frame thread may access the editor. Seed hooks use the guarded snapshots.
+fn with_seed_time_editor<T>(action: impl FnOnce(&mut SeedTimeEditor) -> T) -> T {
+    static mut EDITOR: Option<SeedTimeEditor> = None;
+    action(unsafe { EDITOR.get_or_insert_with(|| SeedTimeEditor::new(load_preset(pnp::title_id()))) })
 }
 
-pub fn update_and_draw(is_locked: bool) {
-    ensure_platform_ready();
-    with_editor(|editor| {
-        if !is_locked {
-            editor.update();
+pub(crate) fn seed_time_editor(action: Option<SeedTimeAction>) -> SeedTimeView {
+    with_seed_time_editor(|editor| {
+        if let Some(action) = action {
+            editor.update(action);
         }
-        editor.draw(is_locked);
-    });
+        editor.view()
+    })
+}
+
+pub(crate) fn seed_time_editing() -> bool {
+    PLATFORM_READY.load(Ordering::Acquire) && with_seed_time_editor(|editor| editor.draft.is_some())
 }
 
 /// Shared preset editor ABI for the native 3DS configurator. Returns byte count or -1.
@@ -966,28 +880,109 @@ mod tests {
     }
 
     #[test]
-    #[cfg(feature = "test_stubs")]
-    fn gen7_capture_failed_save_keeps_the_editor_and_draft() {
-        let mut editor = Editor::new();
-        editor.preset = Preset::new(0x00040000001B5000);
-        editor.edit(1);
-        let draft = editor.preset;
-        let preview = editor.preview;
-        let profile = Gen7Profile { tick: 0x0038_EAC2, offset_ms: 2247 };
-        let message = editor.update_capture(DateTime::EPOCH, profile, true);
-        assert!(message.contains("failed"));
-        assert_eq!(editor.preset, draft);
-        assert_eq!(editor.preview, preview);
-        assert!(editor.dirty);
-        assert!(editor.update_capture(DateTime::EPOCH, profile, false).contains("failed"));
+    fn legacy_milliseconds_are_normalized_only_when_loaded_by_the_plugin() {
+        for (title, _, _) in TITLES {
+            let mut preset = Preset::new(title);
+            preset.target = DateTime::parse("2024-02-29T23:59:59.950").unwrap();
+            preset.enabled = true;
+            let original = format!("{}", preset);
+            assert_eq!(Preset::parse(original.as_bytes(), title), Ok(preset));
+            let loaded = parse_plugin_preset(original.as_bytes(), title).unwrap();
+            assert_eq!(loaded.target, DateTime::parse("2024-02-29T23:59:59").unwrap());
+            assert_eq!(loaded.gen7, preset.gen7);
+            if let Some(profile) = loaded.gen7 {
+                let capture = gen7_preset_inputs(&loaded, true).unwrap();
+                assert_eq!(
+                    capture.used.calendar_ms,
+                    loaded.target.to_epoch_ms().unwrap() as u64 + u64::from(profile.offset_ms),
+                );
+            } else {
+                let mut clock = YSeedClock { target_ms: None };
+                clock.set_preset(&loaded);
+                assert_eq!(clock.seed_time(0).unwrap().0, loaded.target.to_epoch_ms().unwrap());
+            }
+        }
+    }
+
+    fn test_editor(preset: Preset, saved: bool) -> SeedTimeEditor {
+        SeedTimeEditor::new(LoadedPreset { preset, saved, message: "" })
     }
 
     #[test]
-    fn changes_one_profile_digit_and_rejects_offset_overflow() {
-        assert_eq!(adjust_digit(0x041D9CB9, 0, 16, 1), Some(0x041D9CBA));
-        assert_eq!(adjust_digit(0x041D9CB9, 7, 16, -1), Some(0xF41D9CB9));
-        assert_eq!(adjust_digit(55, 0, 10, 1), Some(56));
-        assert_eq!(adjust_digit(u32::MAX, 9, 10, 1), None);
+    fn editing_wraps_fields_and_cancel_discards_the_draft() {
+        let mut preset = Preset::new(Y_TITLE_ID);
+        preset.target = DateTime::parse("2024-03-01T23:59:59").unwrap();
+        let mut editor = test_editor(preset, true);
+        assert!(!editor.view().editing);
+        assert_eq!(editor.update(SeedTimeAction::Begin), None);
+        assert_eq!(editor.view().field, DateField::Year);
+        editor.update(SeedTimeAction::PreviousField);
+        assert_eq!(editor.view().field, DateField::Second);
+        editor.update(SeedTimeAction::Adjust(1));
+        assert!(editor.view().dirty);
+        assert_eq!(editor.view().target.second, 0);
+        assert_eq!(editor.view().target.minute, 59);
+        editor.update(SeedTimeAction::NextField);
+        assert_eq!(editor.view().field, DateField::Year);
+        editor.update(SeedTimeAction::Cancel);
+        assert!(!editor.view().editing);
+        assert_eq!(editor.view().target, preset.target);
+    }
+
+    #[test]
+    fn saved_profile_and_same_pair_capture_keep_the_selected_date() {
+        let mut preset = Preset::new(0x00040000001B5000);
+        preset.target = DateTime::parse("2024-03-01T00:00:00").unwrap();
+        let profile = Gen7Profile { tick: 0x0038_EAC2, offset_ms: 2247 };
+        preset.gen7 = Some(profile);
+        preset.enabled = true;
+        let mut editor = test_editor(preset, true);
+        assert_eq!(editor.view().profile, Some(profile));
+        assert_eq!(
+            editor.update(SeedTimeAction::Capture(DateTime::EPOCH, profile)),
+            Some(SeedTimeResult::Captured),
+        );
+        assert_eq!(editor.preset, preset);
+        let candidate = editor.locked_preset(DateTime::EPOCH, editor.profile());
+        assert!(candidate.enabled && candidate.reuse);
+        assert_eq!(candidate.initial_mode, Mode::Frozen);
+        assert_eq!(candidate.gen7, Some(profile));
+    }
+
+    #[test]
+    #[cfg(feature = "test_stubs")]
+    fn failed_persistence_keeps_the_saved_preset_and_draft() {
+        let mut preset = Preset::new(0x00040000001B5000);
+        preset.enabled = true;
+        let mut editor = test_editor(preset, true);
+        editor.update(SeedTimeAction::Begin);
+        editor.update(SeedTimeAction::Adjust(1));
+        let draft = editor.view().target;
+        let profile = Gen7Profile { tick: 0x0038_EAC2, offset_ms: 2247 };
+        for action in [
+            SeedTimeAction::Save,
+            SeedTimeAction::Unlock,
+            SeedTimeAction::Capture(DateTime::EPOCH, profile),
+        ] {
+            assert_eq!(editor.update(action), Some(SeedTimeResult::SaveFailed));
+            let view = editor.view();
+            assert!(view.editing && view.dirty && view.enabled);
+            assert_eq!(view.target, draft);
+            assert_eq!(editor.preset, preset);
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "test_stubs")]
+    fn an_unsaved_gen7_preset_does_not_use_time_finder_defaults() {
+        let preset = Preset::new(0x00040000001B5000);
+        let mut editor = test_editor(preset, false);
+        assert_eq!(editor.view().profile, None);
+        editor.update(SeedTimeAction::Begin);
+        assert_eq!(editor.update(SeedTimeAction::Save), Some(SeedTimeResult::CaptureRequired));
+        assert!(!editor.view().enabled);
+        assert!(editor.view().editing);
+        assert_eq!(editor.preset, preset);
     }
 
     #[test]

@@ -67,6 +67,11 @@ pub fn is_just_pressed(io_bits: impl Into<u32>) -> bool {
     is_pressed != 0
 }
 
+/// Face, shoulder, menu and D-pad buttons, excluding the circle pad.
+pub(crate) fn current_buttons() -> u32 {
+    unsafe { bindings::get_current_keys() & 0x0fff }
+}
+
 pub fn is_pressing(io_bits: impl Into<u32>) -> bool {
     let current_keys = unsafe { bindings::get_current_keys() };
     (current_keys & io_bits.into()) != 0

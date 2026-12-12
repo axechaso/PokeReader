@@ -8,11 +8,13 @@ PokeReader is a 3gx plugin that allows viewing information about 3ds Pokemon gam
 
 This information can be used to RNG shiny and high IV Pokemon, similar to lua scripts on emulators.
 
-## Time-control development build
+## Seed RNG
 
-This fork adds a **Time control (dev)** menu, per-game date presets, seed diagnostics, an offline clock laboratory, and a native `.3dsx` preset editor. In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), an enabled Frozen preset sets a starting time for MT seeding. Each game loads its own preset. Time spent running at the title screen counts toward the next seed. Pressing B to return to the title continues that clock. Each completed MT initialization starts a new advance count, including when the game produces the same seed again.
+Open **Seed RNG** to set the launch time for the current game. Press **A** to edit. **L/R** select the field, **Up/Down** add or subtract one, and **X/Y** subtract or add ten. **A** saves and locks the time. **B** cancels the edit on this page. **Left** discards the draft and returns to the main menu. Press **X** outside the editor to unlock.
 
-On recognized Gen 7 update-2 builds, open **Seed Inputs** on a native launch and press **A** to save that launch's Tick and Offset. Copy the **3DSTimeFinder profile** line into the tool once. For each search result, change only **Start time** in **Time control (dev)**, check **Expected seed**, save with **A**, and soft reset. See the [Gen 7 Time Finder guide](docs/gen7-timefinder.zh-CN.md).
+In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), waiting at the title screen advances the seed clock. Returning to the title with **B** continues the count. Press **Y+Down** to switch between **Start+Select** and **L+R** for pause. The **RNG** page shows the seed hash and save variable used with TinyFinder.
+
+On Gen 7 remaster 2, press **Y** on a native launch to save its Tick and Offset. Copy the pair to 3DSTimeFinder, enter the launch time it finds on the same page, save and soft reset. The Offset is in milliseconds. [Gen 7 Time Finder guide](docs/gen7-timefinder.zh-CN.md)
 
 See the [Chinese development guide](docs/time-lock-development.zh-CN.md) for installation, controls, testing and the remaining acceptance work. Existing RNG views and frame controls remain available on recognized builds. Game version, code identity probes and hook shapes are checked before installation.
 

@@ -1,6 +1,6 @@
 use super::{
     draw::{
-        draw_daycare, draw_dex_nav, draw_header, draw_mirage_spot, draw_pkx, draw_rng, draw_seed_rng, PkxType,
+        draw_daycare, draw_dex_nav, draw_mirage_spot, draw_pkx, draw_rng, PkxType,
     },
     reader::Gen6Reader,
     rng::Gen6Rng,
@@ -28,13 +28,13 @@ enum OrasView {
     MirageSpot,
     SeedRng,
     HelpMenu,
-    TimeControl,
 }
 
 struct PersistedState {
     rng: Gen6Rng,
     show_view: ShowView,
     view: OrasView,
+    seed_keys: crate::seed_menu::Shortcuts,
     main_menu: Menu<OrasView>,
     party_menu: SubMenu,
     wild_menu: SubMenu,
@@ -52,7 +52,6 @@ const MENU: &[MenuOption<OrasView>] = &[
     MenuOption::new(OrasView::MirageSpot, "Mirage Spot"),
     MenuOption::new(OrasView::SeedRng, "Seed RNG"),
     MenuOption::new(OrasView::HelpMenu, "Help"),
-    MenuOption::new(OrasView::TimeControl, "Time control (dev)"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {
@@ -63,6 +62,7 @@ unsafe fn get_state() -> &'static mut PersistedState {
         party_menu: SubMenu::new(1, 6),
         wild_menu: SubMenu::new(1, 5),
         help_menu: HelpMenu::default(),
+        seed_keys: Default::default(),
         main_menu: Menu::new(MENU),
         memory_ready: false,
     });
@@ -94,8 +94,7 @@ pub fn run_oras_frame() {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = state.main_menu.next_view(OrasView::MainMenu, state.view);
-    draw_header(OrasView::MainMenu, state.view, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, OrasView::MainMenu, state.view, OrasView::SeedRng, is_locked);
 
     match state.view {
         OrasView::Rng => draw_rng(&reader, &state.rng),
@@ -110,10 +109,9 @@ pub fn run_oras_frame() {
             let slot = state.party_menu.update_and_draw(is_locked);
             draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
         }
-        OrasView::SeedRng => draw_seed_rng(&reader, &state.rng),
+        OrasView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
         OrasView::MirageSpot => draw_mirage_spot(&reader),
         OrasView::HelpMenu => state.help_menu.update_and_draw(is_locked),
-        OrasView::TimeControl => crate::time_lock::update_and_draw(is_locked),
         OrasView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

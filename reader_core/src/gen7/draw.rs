@@ -5,7 +5,7 @@ use crate::{
     utils::{format_egg_parent, is_daycare_masuda_method},
 };
 
-pub use crate::draw::{draw_header, draw_pkx, draw_pkx_brief, get_pp, print_pp, PkxType, GREEN, RED, WHITE};
+pub use crate::draw::{draw_pkx, draw_pkx_brief, get_pp, print_pp, PkxType, GREEN, RED, WHITE};
 
 pub fn draw_rng(reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
     let sfmt_state = rng.current_state();
@@ -19,44 +19,6 @@ pub fn draw_rng(reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
     pnp::println!("TSV: {}, TRV: {:X}", reader.tsv(), reader.trv());
     pnp::println!("");
     pnp::println!("NPC count: {}", reader.npc_count());
-}
-
-pub fn draw_seed_inputs(is_locked: bool) {
-    pnp::set_print_max_len(40);
-    let Some(capture) = crate::time_lock::last_gen7_seed_capture() else {
-        pnp::println!("No main seed captured");
-        return;
-    };
-    let inputs = capture.used;
-    let date = pnp::datetime_from_console_ms(inputs.calendar_ms);
-    let applied = capture.locked_offset_ms.is_some();
-    pnp::println!("Seed inputs: {}", if applied { "3DSTIMEFINDER" } else { "NATIVE" });
-    pnp::println!("Seed ticks: {:016X}", inputs.ticks);
-    pnp::println!("Hash time: {}", date.format("%Y-%m-%d %H:%M:%S%.3f"));
-    let Some((start, profile)) = capture.profile(pnp::game_start_ms()) else {
-        pnp::println!(color = RED, "Launch or offset out of range");
-        return;
-    };
-    pnp::println!("Launch: {}", start);
-    pnp::println!("");
-    pnp::println!("3DSTimeFinder profile");
-    pnp::println!("Tick {:08X}   Offset {} ms", profile.tick, profile.offset_ms);
-    if applied {
-        pnp::println!("Pair used for this seed");
-    } else {
-        if inputs.ticks > u64::from(u32::MAX) {
-            pnp::println!("TimeFinder uses low 32 bits of Tick");
-            pnp::println!("Native seed may differ");
-        }
-        if is_locked {
-            pnp::println!("Inputs locked (X+Y to unlock)");
-        } else {
-            let save = pnp::is_just_pressed(pnp::Button::A);
-            pnp::println!("{}", crate::time_lock::update_gen7_capture(start, profile, save));
-        }
-    }
-    pnp::println!("");
-    pnp::println!("On citra: {}", pnp::is_citra());
 }
 
 pub fn draw_sos(reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sfmt32>, slot: u32, correction: u32) {

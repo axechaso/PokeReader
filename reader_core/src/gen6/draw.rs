@@ -1,5 +1,4 @@
 use super::{
-    game_lib::get_seed_hash,
     reader::{Daycare, Gen6Reader},
     rng::Gen6Rng,
 };
@@ -8,7 +7,7 @@ use crate::{
     utils::{format_egg_parent, is_daycare_masuda_method},
 };
 
-pub use crate::draw::{PkxType, draw_header, draw_pkx};
+pub use crate::draw::{PkxType, draw_pkx};
 
 pub fn draw_tinymt(reader: &Gen6Reader, rng: &Gen6Rng) {
     let tinymt = rng.tinymt();
@@ -42,7 +41,7 @@ pub fn draw_rng(reader: &Gen6Reader, rng: &Gen6Rng) {
         pnp::println!("");
     }
     draw_tinymt(reader, rng);
-    pnp::println!("");
+    pnp::println!("Seed hash: {:08X}", rng.seed_hash());
     pnp::println!("Save var: {:08X}", reader.seed_save_variable());
     pnp::println!("TSV: {}, TRV: {:X}", reader.tsv(), reader.trv());
 }
@@ -77,21 +76,6 @@ pub fn draw_dex_nav(reader: &Gen6Reader, rng: &Gen6Rng) {
     pnp::println!("");
     pnp::println!("Step {}", step);
     pnp::println!("Chain {}", chain);
-}
-
-pub fn draw_seed_rng(reader: &Gen6Reader, rng: &Gen6Rng) {
-    let datetime = pnp::os_time();
-    let hash = get_seed_hash();
-    let seed_hash = (hash as u32) ^ (hash >> 32) as u32;
-
-    draw_mt(rng);
-    pnp::println!("");
-    pnp::println!("");
-    pnp::println!("Save var: {:08X}", reader.seed_save_variable());
-    pnp::println!("Date: {}", datetime.format("%b %d %Y"));
-    pnp::println!("Time: {}", datetime.format("%H:%M:%S"));
-    pnp::println!("");
-    pnp::println!("Seed hash: {:08X}", seed_hash);
 }
 
 const MIRAGE_SPOT_NAMES: [&str; 34] = [
