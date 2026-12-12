@@ -42,7 +42,7 @@ fn check_citra_title_version(addr: u32, expected: &'static [u8; 16], version: u1
     if !pnp::is_memory_mapped(addr) || !pnp::is_memory_mapped(addr + 15) {
         return UpdateInfo {
             version: 0,
-            debug_info: Some(String::from("Code fingerprint unmapped")),
+            debug_info: Some(String::from("无法读取版本指纹")),
         };
     }
     let version_bytes = pnp::read_array::<16>(addr);

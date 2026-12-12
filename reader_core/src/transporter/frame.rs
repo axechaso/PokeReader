@@ -32,9 +32,9 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<TransporterView>] = &[
-    MenuOption::new(TransporterView::Rng, "RNG"),
-    MenuOption::new(TransporterView::Pokemon, "Pokemon"),
-    MenuOption::new(TransporterView::HelpMenu, "Help"),
+    MenuOption::new(TransporterView::Rng, "乱数"),
+    MenuOption::new(TransporterView::Pokemon, "宝可梦"),
+    MenuOption::new(TransporterView::HelpMenu, "帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {

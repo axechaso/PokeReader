@@ -356,7 +356,7 @@ fn load_preset(title: u64) -> LoadedPreset {
                     message: if backup == 0 {
                         ""
                     } else {
-                        "Backup loaded. Save to repair."
+                        "已读取备份，保存后修复预设"
                     },
                 };
             }
@@ -372,7 +372,7 @@ fn load_preset(title: u64) -> LoadedPreset {
     LoadedPreset {
         preset,
         saved: false,
-        message: if had_error { "Preset invalid or unavailable" } else { "" },
+        message: if had_error { "预设无效或无法读取" } else { "" },
     }
 }
 
@@ -508,7 +508,7 @@ impl SeedTimeEditor {
 
     fn persist(&mut self, preset: Preset, success: SeedTimeResult, message: &'static str) -> SeedTimeResult {
         if !save_preset(preset) {
-            self.message = "Save failed. Try again.";
+            self.message = "保存失败，请重试";
             return SeedTimeResult::SaveFailed;
         }
         self.preset = preset;
@@ -526,29 +526,29 @@ impl SeedTimeEditor {
     fn save_time(&mut self, target: DateTime) -> SeedTimeResult {
         let profile = if self.preset.gen7.is_some() {
             let Some(profile) = self.profile().or_else(sampled_gen7_profile) else {
-                self.message = "Waiting for Tick and Offset";
+                self.message = "等待读取 Tick 和 Offset";
                 return SeedTimeResult::CaptureRequired;
             };
             Some(profile)
         } else {
             None
         };
-        self.persist(self.locked_preset(target, profile), SeedTimeResult::Saved, "Time saved for next seed")
+        self.persist(self.locked_preset(target, profile), SeedTimeResult::Saved, "时间已锁定，下次生成 Seed 时生效")
     }
 
     fn unlock(&mut self) -> SeedTimeResult {
         if !self.preset.enabled {
             self.draft = None;
-            self.message = "Time unlocked";
+            self.message = "已取消时间锁定";
             return SeedTimeResult::Unlocked;
         }
         let disabled = Preset { enabled: false, ..self.preset };
-        self.persist(disabled, SeedTimeResult::Unlocked, "Time unlocked")
+        self.persist(disabled, SeedTimeResult::Unlocked, "已取消时间锁定")
     }
 
     fn capture(&mut self, start: DateTime, profile: Gen7Profile) -> SeedTimeResult {
         let same_pair = self.profile() == Some(profile);
-        let message = "Tick and Offset locked";
+        let message = "已锁定 Tick 和 Offset";
         if same_pair && self.enabled() {
             self.message = message;
             return SeedTimeResult::Captured;

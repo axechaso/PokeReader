@@ -18,18 +18,12 @@ use core::sync::atomic::{fence, Ordering};
 use once_cell::unsync::Lazy;
 
 fn gen7_specific_help() {
-    pnp::println!("SOS Controls:");
-    pnp::println!("[X] + [Right]:");
-    pnp::println!("   Set Caller slot to");
-    pnp::println!("   the current ally.");
-    pnp::println!("   Use this when you");
-    pnp::println!("   faint the caller.");
+    pnp::println!("闯入对战 (SOS)");
+    pnp::println!("X+→ 将当前伙伴设为呼唤方");
+    pnp::println!("原呼唤方倒下后使用");
     pnp::println!("");
-    pnp::println!("[X] + [Up]/[Down]:");
-    pnp::println!("   Manually change");
-    pnp::println!("   the caller slot.");
-    pnp::println!("   (Not recommended)");
-    pnp::println!("");
+    pnp::println!("X+↑/↓ 手动切换呼唤方");
+    pnp::println!("通常无需手动切换");
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,15 +55,15 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<Gen7View>] = &[
-    MenuOption::new(Gen7View::Rng, "RNG"),
-    MenuOption::new(Gen7View::Daycare, "Daycare"),
-    MenuOption::new(Gen7View::WildPokemon, "Wild"),
-    MenuOption::new(Gen7View::Sos, "SOS"),
-    MenuOption::new(Gen7View::Party, "Party"),
-    MenuOption::new(Gen7View::Box, "Box"),
-    MenuOption::new(Gen7View::Pelago, "Pelago"),
-    MenuOption::new(Gen7View::SeedRng, "Seed RNG"),
-    MenuOption::new(Gen7View::HelpMenu, "Help"),
+    MenuOption::new(Gen7View::Rng, "主乱数"),
+    MenuOption::new(Gen7View::Daycare, "宝可梦寄放屋"),
+    MenuOption::new(Gen7View::WildPokemon, "野生宝可梦"),
+    MenuOption::new(Gen7View::Sos, "闯入对战 (SOS)"),
+    MenuOption::new(Gen7View::Party, "同行宝可梦"),
+    MenuOption::new(Gen7View::Box, "盒子"),
+    MenuOption::new(Gen7View::Pelago, "宝可度假地"),
+    MenuOption::new(Gen7View::SeedRng, "Seed 乱数"),
+    MenuOption::new(Gen7View::HelpMenu, "按键帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {
@@ -152,7 +146,7 @@ fn run_frame(reader: Gen7Reader) {
 
     match state.view {
         Gen7View::Rng if state.main_rng.last_seed.is_some() => draw_rng(&reader, &state.main_rng.sfmt),
-        Gen7View::Rng => pnp::println!("Waiting for main RNG"),
+        Gen7View::Rng => pnp::println!("等待主乱数初始化"),
         Gen7View::Daycare => draw_daycare(&reader),
         Gen7View::WildPokemon => {
             let slot = state.wild_menu.update_and_draw(is_locked);

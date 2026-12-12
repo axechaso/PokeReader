@@ -1,11 +1,11 @@
 use crate::{
-    draw::{draw_header, draw_seed_frame},
+    draw::{draw_header, ACCENT, GREEN, MUTED_CYAN, RED, SEED_COLOR, WHITE},
     pnp::{self, Button},
     time_lock::{self, SeedTimeAction as Action},
     utils::menu::Menu,
 };
 use core::fmt;
-use time_lock_core::{date::DateTime, gen7::Gen7Profile};
+use time_lock_core::date::{DateField, DateTime};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Game {
@@ -19,10 +19,20 @@ pub fn navigate<T: Copy + Eq>(menu: &Menu<T>, main: T, current: T, seed_rng: T, 
     if current == seed_rng && next == main && time_lock::seed_time_editing() {
         time_lock::seed_time_editor(Some(Action::Cancel));
     }
-    if next != seed_rng {
+    if next != seed_rng && next != main && !locked {
+        pnp::println!(color = ACCENT, "{}    ← 返回   X+Y 锁定菜单", menu.label(next));
+    } else if next != seed_rng {
         draw_header(main, next, locked);
+        if next == main && crate::gen6::show_main_timer() {
+            draw_timer();
+        }
     }
     next
+}
+
+// The paused G6 redraw recognizes this exact prefix on the second row.
+fn draw_timer() {
+    pnp::println!(color = ACCENT, "计时帧 {}", time_lock::y_seed_frame());
 }
 
 struct Seconds(DateTime);
@@ -84,9 +94,8 @@ impl Shortcuts {
 pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     pnp::set_print_max_len(40);
     if !time_lock::ensure_platform_ready() {
-        pnp::println!("Seed RNG   <- Back   X+Y: Lock menu");
-        draw_seed_frame();
-        pnp::println!("Time lock: Unavailable");
+        pnp::println!(color = ACCENT, "Seed 乱数    ← 返回   X+Y 锁定菜单");
+        pnp::println!(color = RED, "时间锁定不可用");
         return;
     }
     let supported = match game {
@@ -115,99 +124,110 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     };
     let view = action.map_or(view, |a| time_lock::seed_time_editor(Some(a)));
 
-    if menu_locked {
-        pnp::println!("Seed RNG   X+Y: Unlock menu");
-    } else if view.editing {
-        pnp::println!("Seed RNG   <- Discard & back");
-    } else {
-        pnp::println!("Seed RNG   <- Back   X+Y: Lock menu");
-    }
-    draw_seed_frame();
-    pnp::println!(
-        "Time lock: {}",
-        match (supported, view.enabled) {
-            (false, _) => "Unavailable",
-            (true, true) => "On",
-            (true, false) => "Off",
+    let shoulder = game == Game::Gen6 && pnp::g6_pause_mode() == Some(true);
+    let timer = game == Game::Gen6 && supported;
+    if view.editing {
+        let (name, start, len) = field_span(view.field);
+        pnp::println!(color = ACCENT, "修改时间{}          当前项  {}", if view.dirty { "*" } else { " " }, name);
+        if timer {
+            draw_timer();
         }
-    );
-    pnp::println!(
-        "Start time{}: {}",
-        if view.dirty { "*" } else { "" },
-        Seconds(view.target)
-    );
+        const PREFIX: &str = "启动时间   ";
+        pnp::println!("{}{}", PREFIX, Seconds(view.target));
+        pnp::highlight_digits(PREFIX.len() + start, len);
+    } else {
+        let status = match (supported, view.enabled) {
+            (false, _) => "时间锁定不可用",
+            (true, true) => "时间已锁定",
+            (true, false) => "时间未锁定",
+        };
+        pnp::println!(color = ACCENT, "Seed 乱数             {}", status);
+        if timer {
+            draw_timer();
+        }
+        pnp::println!(color = SEED_COLOR, "启动时间   {}", Seconds(view.target));
+    }
 
     if game == Game::Gen7 {
+        let device = if pnp::is_citra() { "Citra" } else { "实机" };
         if let Some((start, profile)) = measured {
-            pnp::println!("This launch: {}", Seconds(start));
-            draw_profile("Tick", profile);
+            pnp::println!("本次启动   {}", Seconds(start));
+            pnp::println!("Tick     {:08X}", profile.tick);
+            pnp::println!("Offset   {} ms         {}", profile.offset_ms, device);
         } else {
-            pnp::println!(
-                "{}",
-                if capture.is_some() {
-                    "Launch offset out of range"
-                } else {
-                    "Waiting for seed inputs"
-                }
-            );
+            let status = if capture.is_some() { "启动偏移超出范围" } else { "等待读取 Tick 和 Offset" };
+            pnp::println!("{}    {}", status, device);
         }
         let current = measured.map(|(_, p)| p);
         if let Some(profile) = view.profile.or(current) {
             if Some(profile) != current {
-                draw_profile("Saved", profile);
+                pnp::println!(color = MUTED_CYAN, "已存 Tick     {:08X}", profile.tick);
+                pnp::println!(color = MUTED_CYAN, "已存 Offset   {} ms", profile.offset_ms);
             }
             if view.enabled || view.editing {
                 if let Ok(seed) = profile.initial_seed(view.target) {
-                    pnp::println!("Expected seed: {:08X}", seed);
+                    pnp::println!(color = SEED_COLOR, "预期 Seed  {:08X}", seed);
                 }
             }
         }
-        pnp::println!("On Citra: {}", pnp::is_citra());
     }
 
-    if !menu_locked {
+    pnp::println!("");
+    if menu_locked {
+        pnp::println!(color = ACCENT, "X+Y 解锁菜单");
+    } else {
         if view.editing {
-            pnp::println!("Field: {:?}", view.field);
-            pnp::println!("L/R: Field   Up/Down: +1/-1");
-            pnp::println!("X: -10   Y: +10");
-            pnp::println!("A: Save & lock   B: Cancel");
+            pnp::println!(color = ACCENT, "L/R 切换项目     ↑ +1   ↓ -1");
+            pnp::println!(color = SEED_COLOR, "X -10           Y +10");
+            pnp::println!(color = GREEN, "A 保存并锁定      B 取消修改");
         } else {
-            if supported {
-                pnp::println!("A: Edit time");
-            }
-            if view.enabled {
-                pnp::println!("X: Unlock time");
+            match (supported, view.enabled) {
+                (true, true) => pnp::println!("A 修改时间       X 取消时间锁定"),
+                (true, false) => pnp::println!("A 修改时间"),
+                (false, true) => pnp::println!("X 取消时间锁定"),
+                _ => {}
             }
             if native && measured.is_some() && (!view.enabled || view.profile != measured.map(|(_, p)| p)) {
-                pnp::println!("Y: Lock this Tick/Offset");
+                pnp::println!(color = MUTED_CYAN, "Y 锁定本次 Tick 和 Offset");
             }
         }
-    }
-    if game == Game::Gen6 {
-        let mode = if pnp::g6_pause_mode() == Some(true) {
-            "L+R"
-        } else {
-            "Start+Select"
-        };
-        pnp::println!("Y+Down: Switch pause (now {})", mode);
+        if game == Game::Gen6 {
+            let mode = if shoulder { "L+R" } else { "START+SELECT" };
+            pnp::println!(color = ACCENT, "Y+↓ 切换暂停键    {}", mode);
+        }
+        let hint = if view.editing { "← 放弃修改并返回主菜单" } else { "← 返回   X+Y 锁定菜单" };
+        pnp::println!(color = WHITE, "{}", hint);
     }
     if !view.message.is_empty() {
-        pnp::println!("{}", view.message);
+        pnp::println!(color = SEED_COLOR, "{}", view.message);
     }
 }
 
-fn draw_profile(label: &str, profile: Gen7Profile) {
-    pnp::println!(
-        "{}: {:08X}  Offset: {} ms",
-        label,
-        profile.tick,
-        profile.offset_ms
-    );
+// Byte offsets within the fixed-width YYYY-MM-DD HH:MM:SS string.
+fn field_span(field: DateField) -> (&'static str, usize, usize) {
+    match field {
+        DateField::Year => ("年", 0, 4),
+        DateField::Month => ("月", 5, 2),
+        DateField::Day => ("日", 8, 2),
+        DateField::Hour => ("时", 11, 2),
+        DateField::Minute => ("分", 14, 2),
+        DateField::Second => ("秒", 17, 2),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_highlights_only_the_selected_digits() {
+        use DateField::*;
+        let value = alloc::format!("{}", Seconds(DateTime::parse("2024-03-25T14:56:07").unwrap()));
+        for (field, text) in [(Year, "2024"), (Month, "03"), (Day, "25"), (Hour, "14"), (Minute, "56"), (Second, "07")] {
+            let (_, start, len) = field_span(field);
+            assert_eq!(&value[start..start + len], text);
+        }
+    }
 
     #[test]
     fn edit_keys_fire_once_on_release() {

@@ -35,12 +35,12 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<CrystalView>] = &[
-    MenuOption::new(CrystalView::Rng, "RNG"),
-    MenuOption::new(CrystalView::Party, "Party"),
-    MenuOption::new(CrystalView::Wild, "Wild"),
-    MenuOption::new(CrystalView::Egg, "Egg"),
-    MenuOption::new(CrystalView::Research, "Research"),
-    MenuOption::new(CrystalView::HelpMenu, "Help"),
+    MenuOption::new(CrystalView::Rng, "乱数"),
+    MenuOption::new(CrystalView::Party, "队伍"),
+    MenuOption::new(CrystalView::Wild, "野生宝可梦"),
+    MenuOption::new(CrystalView::Egg, "蛋"),
+    MenuOption::new(CrystalView::Research, "乱数研究"),
+    MenuOption::new(CrystalView::HelpMenu, "帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {

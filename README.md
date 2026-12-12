@@ -1,5 +1,9 @@
 # PokeReader
 
+**简体中文版** · [安装说明和按键](docs/zh-CN.md) · [G7 与 3DSTimeFinder](docs/gen7-timefinder.zh-CN.md)
+
+The Chinese plugin includes its own 12-pixel bitmap font. On supported Gen 6 games the live timer appears on the main menu until seed confirmation and stays available on the Seed RNG page.
+
 PokeReader is a 3gx plugin that allows viewing information about 3ds Pokemon games, such as:
 
 - RNG states

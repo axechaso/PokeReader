@@ -39,13 +39,13 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<XyView>] = &[
-    MenuOption::new(XyView::Rng, "RNG"),
-    MenuOption::new(XyView::Daycare, "Daycare"),
-    MenuOption::new(XyView::Wild, "Wild"),
-    MenuOption::new(XyView::Radar, "Radar"),
-    MenuOption::new(XyView::Party, "Party"),
-    MenuOption::new(XyView::SeedRng, "Seed RNG"),
-    MenuOption::new(XyView::HelpMenu, "Help"),
+    MenuOption::new(XyView::Rng, "乱数状态"),
+    MenuOption::new(XyView::Daycare, "培育屋"),
+    MenuOption::new(XyView::Wild, "野生宝可梦"),
+    MenuOption::new(XyView::Radar, "宝可追踪"),
+    MenuOption::new(XyView::Party, "同行宝可梦"),
+    MenuOption::new(XyView::SeedRng, "Seed 乱数"),
+    MenuOption::new(XyView::HelpMenu, "按键帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {

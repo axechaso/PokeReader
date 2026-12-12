@@ -3,7 +3,7 @@ use crate::draw::{draw_controls_help, draw_misc_help};
 use crate::pnp;
 
 fn no_game_specific_help() {
-    pnp::println!("No Game-Specific info.");
+    pnp::println!("本作没有其他按键说明");
 }
 
 enum HelpView {
@@ -35,9 +35,9 @@ fn view(slot: usize) -> HelpView {
 
 fn print_view(help_view: &HelpView) {
     match help_view {
-        HelpView::Controls => pnp::println!("Controls"),
-        HelpView::SpecificControls => pnp::println!("Game-Specific Controls"),
-        HelpView::Misc => pnp::println!("Additional Info"),
+        HelpView::Controls => pnp::println!("基本按键"),
+        HelpView::SpecificControls => pnp::println!("本作按键"),
+        HelpView::Misc => pnp::println!("其他信息"),
     }
 }
 
@@ -53,7 +53,7 @@ impl HelpMenu {
     pub fn update_and_draw(&mut self, is_locked: bool) {
         let help_view = view(self.sub_menu.update_headless(is_locked));
         print_view(&help_view);
-        pnp::println!("[v] Next | Prev [^]");
+        pnp::println!("↑ 前一页   ↓ 后一页");
         pnp::println!("");
 
         match help_view {
@@ -67,9 +67,9 @@ impl HelpMenu {
                         self.export_result = Some(crate::time_lock::export_trace());
                     }
                     pnp::println!("{}", match self.export_result {
-                        Some(true) => "Seed log exported",
-                        Some(false) => "Failed. Y: Retry",
-                        None => "Y: Export seed log",
+                        Some(true) => "已导出 Seed 日志",
+                        Some(false) => "导出失败，按 Y 重试",
+                        None => "Y 导出 Seed 日志",
                     });
                 }
             }

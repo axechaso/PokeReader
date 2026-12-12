@@ -1,7 +1,7 @@
 use crate::{pnp, title::LoadedTitle, utils};
 use core::{
     mem, slice,
-    sync::atomic::{AtomicU32, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 #[cfg(target_os = "horizon")]
@@ -132,6 +132,14 @@ struct Routes {
 static mut ROUTES: Option<Routes> = None;
 // Odd while a seed call is in flight. Even values identify completed tables.
 static MT_GENERATION: AtomicU32 = AtomicU32::new(0);
+// Show the live timer until the first save selection, including on native time.
+// B to title doesn't begin a new boot. Only the boot path brings this row back.
+static SHOW_MAIN_TIMER: AtomicBool = AtomicBool::new(true);
+
+pub fn show_main_timer() -> bool {
+    seed_hook_installed() && SHOW_MAIN_TIMER.load(Ordering::Acquire)
+}
+
 static TINYMT_GENERATION: AtomicU32 = AtomicU32::new(0);
 static TINYMT_SEED: AtomicU32 = AtomicU32::new(0);
 
@@ -250,7 +258,8 @@ fn before_update() {
     crate::time_lock::advance_y_seed_frame(confirm);
 }
 
-fn complete_mt_init() {
+fn complete_mt_init(boot: bool) {
+    SHOW_MAIN_TIMER.store(boot, Ordering::Release);
     if y_mt_generation() & 1 != 0 {
         MT_GENERATION.fetch_add(1, Ordering::Release);
     }
@@ -305,10 +314,10 @@ unsafe extern "C" fn dispatch(stack_pointer: *mut u32) {
                 before_update();
                 resume = seed.before_update.original;
             } else if link == seed.after_boot_seed.link {
-                complete_mt_init();
+                complete_mt_init(true);
                 resume = seed.after_boot_seed.original;
             } else if link == seed.after_save_seed.link {
-                complete_mt_init();
+                complete_mt_init(false);
                 resume = seed.after_save_seed.original;
             } else if link == seed.os_time.link
                 && !override_os_time(routes.profile, regs, stack_pointer.add(15))
@@ -326,6 +335,14 @@ unsafe extern "C" fn dispatch(stack_pointer: *mut u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn main_timer_follows_completed_seeding_even_without_a_time_override() {
+        for (boot, expected) in [(true, true), (false, false), (false, false), (true, true)] {
+            complete_mt_init(boot);
+            assert_eq!(SHOW_MAIN_TIMER.load(Ordering::Acquire), expected);
+        }
+    }
 
     #[test]
     fn checks_both_frames_before_treating_a_time_read_as_a_seed_read() {

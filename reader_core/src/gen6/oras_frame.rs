@@ -43,15 +43,15 @@ struct PersistedState {
 }
 
 const MENU: &[MenuOption<OrasView>] = &[
-    MenuOption::new(OrasView::Rng, "RNG"),
-    MenuOption::new(OrasView::Daycare1, "Daycare"),
-    MenuOption::new(OrasView::Daycare2, "Daycare 2"),
-    MenuOption::new(OrasView::Wild, "Wild"),
-    MenuOption::new(OrasView::DexNav, "DexNav"),
-    MenuOption::new(OrasView::Party, "Party"),
-    MenuOption::new(OrasView::MirageSpot, "Mirage Spot"),
-    MenuOption::new(OrasView::SeedRng, "Seed RNG"),
-    MenuOption::new(OrasView::HelpMenu, "Help"),
+    MenuOption::new(OrasView::Rng, "乱数状态"),
+    MenuOption::new(OrasView::Daycare1, "培育屋"),
+    MenuOption::new(OrasView::Daycare2, "培育屋 2"),
+    MenuOption::new(OrasView::Wild, "野生宝可梦"),
+    MenuOption::new(OrasView::DexNav, "图鉴导航"),
+    MenuOption::new(OrasView::Party, "同行宝可梦"),
+    MenuOption::new(OrasView::MirageSpot, "幻之地点"),
+    MenuOption::new(OrasView::SeedRng, "Seed 乱数"),
+    MenuOption::new(OrasView::HelpMenu, "按键帮助"),
 ];
 
 unsafe fn get_state() -> &'static mut PersistedState {

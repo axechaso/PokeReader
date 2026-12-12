@@ -1,4 +1,5 @@
 extern "C" {
+    pub fn host_highlight_digits(start: u32, count: u32);
     pub fn host_print(ptr: u32, size: u32, color: u32);
     pub fn host_read_mem(game_addr: u32, size: u32, out_ptr: u32);
     pub fn host_write_mem(game_addr: u32, size: u32, in_ptr: u32);
@@ -19,6 +20,8 @@ extern "C" {
 
 #[cfg(feature = "test_stubs")]
 pub mod test_stubs {
+    #[no_mangle]
+    pub extern "C" fn host_highlight_digits(_start: u32, _count: u32) {}
     #[no_mangle]
     pub extern "C" fn host_print(_ptr: u32, _size: u32, _color: u32) {}
     #[no_mangle]

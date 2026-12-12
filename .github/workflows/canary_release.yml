@@ -37,6 +37,9 @@ jobs:
           body: ${{ github.event.head_commit.message }}
           files: |
             out/default.3gx
+            docs/zh-CN.md
+            docs/zh-font-licenses.txt
+            LICENSE
             out/PokeReader-Time.3dsx
             docs/time-lock-development.zh-CN.md
             docs/gen7-timefinder.zh-CN.md
