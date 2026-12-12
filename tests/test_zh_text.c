@@ -78,7 +78,8 @@ static void test_pixels(void)
 
         const char *date = "启动时间 2000-01-10 12:25:40";
         const u32 start = strlen("启动时间 2000-01-10 12:25:");
-        const u32 x = OV_LEFT + 12 * 4 + (3 + 17) * 8;
+        // Four full-width characters, then the space and date up to seconds.
+        const u32 x = OV_LEFT + 12 * 4 + 8 * strlen(" 2000-01-10 12:25:");
         memset(pixels, 0, sizeof(pixels));
         ovHighlightDigits((u32)(uintptr_t)pixels, stride, fmt, 28, date, start, 3);
         ovHighlightDigits((u32)(uintptr_t)pixels, stride, fmt, 28, date, start - 1, 2);
