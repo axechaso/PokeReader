@@ -101,13 +101,13 @@ pub fn run_oras_frame() {
         OrasView::Daycare1 => draw_daycare(&reader.daycare1()),
         OrasView::Daycare2 => draw_daycare(&reader.daycare2()),
         OrasView::Wild => {
-            let slot = state.wild_menu.update_and_draw(is_locked);
-            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild);
+            let slot = state.wild_menu.update_headless(is_locked);
+            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
         }
         OrasView::DexNav => draw_dex_nav(&reader, &state.rng),
         OrasView::Party => {
-            let slot = state.party_menu.update_and_draw(is_locked);
-            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
+            let slot = state.party_menu.update_headless(is_locked);
+            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
         OrasView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
         OrasView::MirageSpot => draw_mirage_spot(&reader),

@@ -19,10 +19,8 @@ pub fn navigate<T: Copy + Eq>(menu: &Menu<T>, main: T, current: T, seed_rng: T, 
     if current == seed_rng && next == main && time_lock::seed_time_editing() {
         time_lock::seed_time_editor(Some(Action::Cancel));
     }
-    if next != seed_rng && next != main && !locked {
-        pnp::println!(color = ACCENT, "{}    ← 返回   X+Y 锁定菜单", menu.label(next));
-    } else if next != seed_rng {
-        draw_header(main, next, locked);
+    if next != seed_rng {
+        draw_header(menu.label(next), locked);
         if next == main && crate::gen6::show_main_timer() {
             draw_timer();
         }
@@ -94,7 +92,7 @@ impl Shortcuts {
 pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     pnp::set_print_max_len(40);
     if !time_lock::ensure_platform_ready() {
-        pnp::println!(color = ACCENT, "Seed 乱数    ← 返回   X+Y 锁定菜单");
+        pnp::println!(color = ACCENT, "Seed 乱数");
         pnp::println!(color = RED, "时间锁定不可用");
         return;
     }
@@ -128,11 +126,11 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     let timer = game == Game::Gen6 && supported;
     if view.editing {
         let (name, start, len) = field_span(view.field);
-        pnp::println!(color = ACCENT, "修改时间{}          当前项  {}", if view.dirty { "*" } else { " " }, name);
+        pnp::println!(color = ACCENT, "修改时间{}     当前项  {}", if view.dirty { "*" } else { " " }, name);
         if timer {
             draw_timer();
         }
-        const PREFIX: &str = "启动时间   ";
+        const PREFIX: &str = "启动时间 ";
         pnp::println!("{}{}", PREFIX, Seconds(view.target));
         pnp::highlight_digits(PREFIX.len() + start, len);
     } else {
@@ -141,19 +139,19 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
             (true, true) => "时间已锁定",
             (true, false) => "时间未锁定",
         };
-        pnp::println!(color = ACCENT, "Seed 乱数             {}", status);
+        pnp::println!(color = ACCENT, "Seed 乱数      {}", status);
         if timer {
             draw_timer();
         }
-        pnp::println!(color = SEED_COLOR, "启动时间   {}", Seconds(view.target));
+        pnp::println!(color = SEED_COLOR, "启动时间 {}", Seconds(view.target));
     }
 
     if game == Game::Gen7 {
         let device = if pnp::is_citra() { "Citra" } else { "实机" };
         if let Some((start, profile)) = measured {
-            pnp::println!("本次启动   {}", Seconds(start));
-            pnp::println!("Tick     {:08X}", profile.tick);
-            pnp::println!("Offset   {} ms         {}", profile.offset_ms, device);
+            pnp::println!("本次启动 {}", Seconds(start));
+            pnp::println!("Tick   {:08X}", profile.tick);
+            pnp::println!("Offset {} ms    {}", profile.offset_ms, device);
         } else {
             let status = if capture.is_some() { "启动偏移超出范围" } else { "等待读取 Tick 和 Offset" };
             pnp::println!("{}    {}", status, device);
@@ -161,7 +159,7 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         let current = measured.map(|(_, p)| p);
         if let Some(profile) = view.profile.or(current) {
             if Some(profile) != current {
-                pnp::println!(color = MUTED_CYAN, "已存 Tick     {:08X}", profile.tick);
+                pnp::println!(color = MUTED_CYAN, "已存 Tick   {:08X}", profile.tick);
                 pnp::println!(color = MUTED_CYAN, "已存 Offset   {} ms", profile.offset_ms);
             }
             if view.enabled || view.editing {
@@ -177,12 +175,12 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         pnp::println!(color = ACCENT, "X+Y 解锁菜单");
     } else {
         if view.editing {
-            pnp::println!(color = ACCENT, "L/R 切换项目     ↑ +1   ↓ -1");
-            pnp::println!(color = SEED_COLOR, "X -10           Y +10");
-            pnp::println!(color = GREEN, "A 保存并锁定      B 取消修改");
+            pnp::println!(color = ACCENT, "L/R 选项  ↑ +1  ↓ -1");
+            pnp::println!(color = SEED_COLOR, "X -10     Y +10");
+            pnp::println!(color = GREEN, "A 保存并锁定  B 取消修改");
         } else {
             match (supported, view.enabled) {
-                (true, true) => pnp::println!("A 修改时间       X 取消时间锁定"),
+                (true, true) => pnp::println!("A 修改时间  X 取消时间锁定"),
                 (true, false) => pnp::println!("A 修改时间"),
                 (false, true) => pnp::println!("X 取消时间锁定"),
                 _ => {}
@@ -193,9 +191,9 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         }
         if game == Game::Gen6 {
             let mode = if shoulder { "L+R" } else { "START+SELECT" };
-            pnp::println!(color = ACCENT, "Y+↓ 切换暂停键    {}", mode);
+            pnp::println!(color = ACCENT, "Y+↓ 切换暂停键 {}", mode);
         }
-        let hint = if view.editing { "← 放弃修改并返回主菜单" } else { "← 返回   X+Y 锁定菜单" };
+        let hint = if view.editing { "← 放弃修改并返回主菜单" } else { "← 返回" };
         pnp::println!(color = WHITE, "{}", hint);
     }
     if !view.message.is_empty() {

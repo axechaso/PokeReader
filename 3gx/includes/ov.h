@@ -6,10 +6,14 @@
 #define SCREEN_WIDTH 400
 #define SCREEN_HEIGHT 240
 #define OV_LEFT 12
+#define OV_MAX_LINES 18
 #define OV_FIRST_ROW 14
 #define OV_SECOND_ROW 28
 #define OV_MAX_WIDTH (SCREEN_WIDTH - OV_LEFT * 2)
 #define OV_LINE_BYTES (OV_MAX_WIDTH / 12 * 3 + 4)
+
+// Set the text baselines and return the bottom edge of the shaded panel.
+u32 ovLayoutRows(u32 *rows, const char lines[][OV_LINE_BYTES], u32 count);
 
 // Clip at a complete character, returning the width of the copied text in pixels.
 u32 ovCopyLine(char *dest, const char *src, u32 size, u32 max_width);

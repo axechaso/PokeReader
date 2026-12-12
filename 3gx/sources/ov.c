@@ -5,6 +5,20 @@
 #include <stdint.h>
 #include <string.h>
 
+u32 ovLayoutRows(u32 *rows, const char lines[][OV_LINE_BYTES], u32 count)
+{
+  if (!count || count > OV_MAX_LINES) return 0;
+  // The G6 timer updates its digits on the second line while paused.
+  rows[0] = OV_FIRST_ROW;
+  if (count > 1) rows[1] = OV_SECOND_ROW;
+  const u32 pitch = count <= 16 ? 14 : (count == 17 ? 13 : 12);
+  for (u32 i = 2; i < count; i++) {
+    // Empty lines serve as small gaps between groups.
+    rows[i] = rows[i - 1] + (lines[i - 1][0] ? pitch : 5);
+  }
+  return rows[count - 1] + 14;
+}
+
 void ovDrawTranspartBlackRect(u32 addr, u32 stride, u32 format, int r, int c, int h, int w, u8 level)
 {
   format &= 0x0f;

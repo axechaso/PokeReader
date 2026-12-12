@@ -1,5 +1,5 @@
 use crate::{
-    draw::{draw_version, SEED_COLOR, WHITE},
+    draw::{ACCENT, SEED_COLOR, WHITE},
     pnp,
     pnp::Button,
     utils::CircularCounter,
@@ -60,8 +60,9 @@ impl<Value: Copy> Menu<Value> {
             };
             pnp::println!(color = color, "{} {}", cursor, option.label);
         }
-        pnp::println!("");
-        draw_version();
+        if !self.is_locked {
+            pnp::println!(color = ACCENT, "X+Y 锁定菜单");
+        }
     }
 
     pub fn update_view(&mut self) {

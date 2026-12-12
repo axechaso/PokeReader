@@ -95,13 +95,13 @@ pub fn run_xy_frame() {
         XyView::Rng => draw_rng(&reader, &state.rng),
         XyView::Daycare => draw_daycare(&reader.daycare1()),
         XyView::Wild => {
-            let slot = state.wild_menu.update_and_draw(is_locked);
-            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild);
+            let slot = state.wild_menu.update_headless(is_locked);
+            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
         }
         XyView::Radar => draw_radar(&reader, &state.rng),
         XyView::Party => {
-            let slot = state.party_menu.update_and_draw(is_locked);
-            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame);
+            let slot = state.party_menu.update_headless(is_locked);
+            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
         XyView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
         XyView::HelpMenu => state.help_menu.update_and_draw(is_locked),

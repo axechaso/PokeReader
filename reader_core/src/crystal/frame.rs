@@ -78,7 +78,7 @@ pub fn run_frame() {
 
     let is_locked = state.main_menu.update_lock();
     state.view = state.main_menu.next_view(CrystalView::MainMenu, state.view);
-    draw_header(CrystalView::MainMenu, state.view, is_locked);
+    draw_header(state.main_menu.label(state.view), is_locked);
 
     match state.view {
         CrystalView::Rng => draw_rng(&reader),

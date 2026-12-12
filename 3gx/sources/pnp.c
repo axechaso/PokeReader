@@ -15,10 +15,8 @@
 
 u64 game_start_ms = 0;
 
-#define MAX_LINES 18
-
-char print_buffer[MAX_LINES][OV_LINE_BYTES];
-u32 print_buffer_color[MAX_LINES];
+char print_buffer[OV_MAX_LINES][OV_LINE_BYTES];
+u32 print_buffer_color[OV_MAX_LINES];
 u32 buffer_index = 0;
 static u32 panel_width;
 static struct { u32 line, start, count; } focus;
@@ -36,15 +34,6 @@ static void reset_print(void)
   buffer_index = 0;
   panel_width = 0;
   focus.count = 0;
-}
-
-// The second row must stay fixed when the paused counter refreshes by itself.
-static u32 row_y(u32 i)
-{
-  if (i == 0) return OV_FIRST_ROW;
-  if (i == 1) return OV_SECOND_ROW;
-  const u32 pitch = buffer_index > 14 ? 182 / (buffer_index - 3) : 16;
-  return 44 + (i - 2) * pitch;
 }
 
 u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
@@ -66,7 +55,8 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
   }
 
   // Dim busy backgrounds to one quarter brightness, including the tallest glyph.
-  const u32 panel_bottom = row_y(buffer_index - 1) + 14;
+  u32 rows[OV_MAX_LINES];
+  const u32 panel_bottom = ovLayoutRows(rows, print_buffer, buffer_index);
   ovDrawTranspartBlackRect((u32)framebuffer, stride, format, 8, 6, panel_bottom - 8, panel_width + 12, 2);
 
   ovDrawRect((u32)framebuffer, stride, format, 8, 6, 1, panel_width + 12, 100, 217, 222);
@@ -76,11 +66,11 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
     u32 red = (color >> 16) & 0xff;
     u32 green = (color >> 8) & 0xff;
     u32 blue = color & 0xff;
-    ovDrawString((u32)framebuffer, stride, format, SCREEN_WIDTH, row_y(i), OV_LEFT, red, green, blue, (u8 *)print_buffer[i]);
+    ovDrawString((u32)framebuffer, stride, format, SCREEN_WIDTH, rows[i], OV_LEFT, red, green, blue, (u8 *)print_buffer[i]);
   }
 
   if (focus.count && focus.line < buffer_index) {
-    ovHighlightDigits((u32)framebuffer, stride, format, row_y(focus.line),
+    ovHighlightDigits((u32)framebuffer, stride, format, rows[focus.line],
                       print_buffer[focus.line], focus.start, focus.count);
   }
   const u32 columns = panel_width + 18;
@@ -90,7 +80,7 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
 
 void host_print(u32 ptr, u32 size, u32 color)
 {
-  if (buffer_index < MAX_LINES)
+  if (buffer_index < OV_MAX_LINES)
   {
     const u32 width = ovCopyLine(print_buffer[buffer_index], (const char *)ptr, size, OV_MAX_WIDTH);
     if (width > panel_width) panel_width = width;

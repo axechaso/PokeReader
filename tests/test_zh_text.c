@@ -12,6 +12,26 @@ static void check(const char *text, u32 bytes, u32 limit, u32 width, const char 
     assert(strcmp(line, expected) == 0);
 }
 
+static void compact_layout(void)
+{
+    u32 rows[OV_MAX_LINES];
+    char lines[OV_MAX_LINES][OV_LINE_BYTES] = {0};
+    for (u32 i = 0; i < OV_MAX_LINES; ++i) strcpy(lines[i], "字");
+    assert(ovLayoutRows(rows, lines, 0) == 0);
+    for (u32 n = 1; n <= OV_MAX_LINES; ++n) {
+        u32 bottom = ovLayoutRows(rows, lines, n);
+        assert(bottom <= SCREEN_HEIGHT && bottom >= rows[n-1] + 10);
+        assert(rows[0] == OV_FIRST_ROW);
+        if (n >= 2) assert(rows[1] == OV_SECOND_ROW);
+        for (u32 i = 1; i < n; ++i) assert(rows[i] - rows[i-1] >= 12);
+    }
+    u32 full = ovLayoutRows(rows, lines, 13);
+    assert(full == 196);
+    lines[2][0] = 0;
+    assert(ovLayoutRows(rows, lines, 13) == full - 9);
+    assert(rows[1] == OV_SECOND_ROW);
+}
+
 static void clipped_and_invalid_input(void)
 {
     check("计时帧 395", 13, 68, 68, "计时帧 395");
@@ -56,8 +76,8 @@ static void test_pixels(void)
         }
         assert(written > 30);
 
-        const char *date = "启动时间   2000-01-10 12:25:40";
-        const u32 start = strlen("启动时间   2000-01-10 12:25:");
+        const char *date = "启动时间 2000-01-10 12:25:40";
+        const u32 start = strlen("启动时间 2000-01-10 12:25:");
         const u32 x = OV_LEFT + 12 * 4 + (3 + 17) * 8;
         memset(pixels, 0, sizeof(pixels));
         ovHighlightDigits((u32)(uintptr_t)pixels, stride, fmt, 28, date, start, 3);
@@ -77,6 +97,7 @@ static void test_pixels(void)
 
 int main(void)
 {
+    compact_layout();
     clipped_and_invalid_input();
 #ifdef __linux__
     test_pixels();

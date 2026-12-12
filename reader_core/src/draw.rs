@@ -166,12 +166,13 @@ pub fn get_pp(pkx: &impl Pkx) -> u32 {
 
 macro_rules! print_stat {
     ($iv:expr, $ev:expr, $stat:expr, $nature_stat:expr, $name:expr) => {
+        let iv = $iv;
         pnp::println!(
-            color = get_iv_color($iv),
-            "{} {}     {:>2}         {:>3}",
+            color = get_iv_color(iv),
+            "{} {}  {:>2}       {:>3}",
             $name,
             nature_stat_str($nature_stat, $stat),
-            $iv,
+            iv,
             $ev
         );
     };
@@ -215,82 +216,59 @@ pub fn shiny_type(pkx: &impl Pkx) -> &'static str {
     }
 }
 
-pub fn draw_pkx_brief(pkx: &impl Pkx) {
+// Keep the two longest fields on separate lines. Slot and species together
+// fit even for a five-character name, without shrinking the Chinese glyphs.
+fn draw_identity(pkx: &impl Pkx, slot: Option<usize>) {
     let species = zh_names::species(pkx.species());
-    let ability = zh_names::ability(pkx.ability());
+    if let Some(n) = slot {
+        pnp::println!(color = SEED_COLOR, "↑↓ 位置 {}   {}", n, species);
+    } else {
+        pnp::println!(color = SEED_COLOR, "{}", species);
+    }
+    pnp::println!(
+        color = get_shiny_color(pkx.is_shiny()),
+        "性格 {}    {}",
+        nature_name(pkx.nature_t()),
+        shiny_type(pkx)
+    );
+    pnp::println!("特性 ({}) {}", pkx.ability_number_t(), zh_names::ability(pkx.ability()));
+    pnp::println!("PID {:08X} PSV {:04}", pkx.pid(), pkx.psv());
+}
 
-    let shiny_type = shiny_type(pkx);
-    let shiny_color = get_shiny_color(pkx.is_shiny());
-    let iv_hp = pkx.iv_hp();
-    let iv_atk = pkx.iv_atk();
-    let iv_def = pkx.iv_def();
-    let iv_spa = pkx.iv_spa();
-    let iv_spd = pkx.iv_spd();
-    let iv_spe = pkx.iv_spe();
-
-    let nature = pkx.nature_t();
-
-    pnp::println!(color = SEED_COLOR, "{}    性格 {}", species, nature_name(nature));
-    pnp::println!("特性 ({}) {}", pkx.ability_number_t(), ability);
-    pnp::println!(color = shiny_color, "PID {:08X}    PSV {:04}  {}", pkx.pid(), pkx.psv(), shiny_type);
+pub fn draw_pkx_brief(pkx: &impl Pkx) {
+    draw_identity(pkx, None);
     pnp::println!("觉醒力量 {}", hidden_power_name(pkx.hidden_power_t()));
     pnp::println!(
         "个体值 {}/{}/{}/{}/{}/{}",
-        iv_hp,
-        iv_atk,
-        iv_def,
-        iv_spa,
-        iv_spd,
-        iv_spe
+        pkx.iv_hp(), pkx.iv_atk(), pkx.iv_def(), pkx.iv_spa(), pkx.iv_spd(), pkx.iv_spe()
     );
 }
 
-pub fn draw_pkx(pkx: &impl Pkx, pkx_type: PkxType) {
-    let species = zh_names::species(pkx.species());
-    let ability = zh_names::ability(pkx.ability());
-
-    let shiny_type = shiny_type(pkx);
-    let shiny_color = get_shiny_color(pkx.is_shiny());
-    let iv_hp = pkx.iv_hp();
-    let iv_atk = pkx.iv_atk();
-    let iv_def = pkx.iv_def();
-    let iv_spa = pkx.iv_spa();
-    let iv_spd = pkx.iv_spd();
-    let iv_spe = pkx.iv_spe();
-
-    let ev_hp = pkx.ev_hp();
-    let ev_atk = pkx.ev_atk();
-    let ev_def = pkx.ev_def();
-    let ev_spa = pkx.ev_spa();
-    let ev_spd = pkx.ev_spd();
-    let ev_spe = pkx.ev_spe();
-
-    let nature = pkx.nature_t();
-    let nature_stat = nature_stat(nature);
-
-    pnp::println!(color = SEED_COLOR, "{}    性格 {}", species, nature_name(nature));
-    pnp::println!("特性 ({}) {}", pkx.ability_number_t(), ability);
-    pnp::println!(color = shiny_color, "PID {:08X}    PSV {:04}  {}", pkx.pid(), pkx.psv(), shiny_type);
-    if pkx_type == PkxType::Tame {
-        // Friendship will always be zero for wild pokemon and does not fit
-        pnp::println!("亲密度 {}", pkx.current_friendship());
+pub fn draw_pkx(pkx: &impl Pkx, pkx_type: PkxType, slot: Option<usize>) {
+    draw_identity(pkx, slot);
+    let power = hidden_power_name(pkx.hidden_power_t());
+    match pkx_type {
+        PkxType::Wild => {
+            let pp = get_pp(pkx);
+            pnp::println!(color = if pp > 1 { WHITE } else { RED }, "觉醒力量 {}  PP {}", power, pp);
+        }
+        PkxType::Tame => pnp::println!("觉醒力量 {} 亲密度 {}", power, pkx.current_friendship()),
     }
-    pnp::println!("觉醒力量 {}", hidden_power_name(pkx.hidden_power_t()));
-    if pkx_type == PkxType::Wild {
-        // PP does not matter for Party/Box view as you can just summary
-        print_pp(get_pp(pkx));
-    }
-    pnp::println!(color = ACCENT, "能力      个体值      基础点数");
-    print_stat!(iv_hp, ev_hp, Hp, &nature_stat, "HP ");
-    print_stat!(iv_atk, ev_atk, Atk, &nature_stat, "攻击");
-    print_stat!(iv_def, ev_def, Def, &nature_stat, "防御");
-    print_stat!(iv_spa, ev_spa, SpA, &nature_stat, "特攻");
-    print_stat!(iv_spd, ev_spd, SpD, &nature_stat, "特防");
-    print_stat!(iv_spe, ev_spe, Spe, &nature_stat, "速度");
+
+    let nature_stat = nature_stat(pkx.nature_t());
+    pnp::println!(color = ACCENT, "能力   个体值    基础点数");
+    print_stat!(pkx.iv_hp(), pkx.ev_hp(), Hp, &nature_stat, "HP ");
+    print_stat!(pkx.iv_atk(), pkx.ev_atk(), Atk, &nature_stat, "攻击");
+    print_stat!(pkx.iv_def(), pkx.ev_def(), Def, &nature_stat, "防御");
+    print_stat!(pkx.iv_spa(), pkx.ev_spa(), SpA, &nature_stat, "特攻");
+    print_stat!(pkx.iv_spd(), pkx.ev_spd(), SpD, &nature_stat, "特防");
+    print_stat!(pkx.iv_spe(), pkx.ev_spe(), Spe, &nature_stat, "速度");
 }
 
 pub fn draw_controls_help() {
     pnp::println!("START+↑ 显示/隐藏");
+    pnp::println!("↑↓选择 →进入 ←返回");
+    pnp::println!("X+Y 锁定/解锁菜单");
     let mode = pnp::g6_pause_mode();
     if mode == Some(true) {
         pnp::println!("L+R 暂停");
@@ -334,13 +312,13 @@ pub fn draw_version() {
     pnp::println!(" 版本 {} {}", VERSION, GIT_HASH.trim_end());
 }
 
-pub fn draw_header<T: Eq>(main_menu: T, current_view: T, is_locked: bool) {
+pub fn draw_header(label: &str, is_locked: bool) {
     let hint = if is_locked {
         "X+Y 解锁菜单"
-    } else if current_view == main_menu {
-        "↑↓ 选择  → 进入   X+Y 锁定菜单"
+    } else if label.is_empty() {
+        "↑↓选择 →进入 ←返回"
     } else {
-        "← 返回   X+Y 锁定菜单"
+        label
     };
     pnp::println!(color = ACCENT, "{}", hint);
 }
