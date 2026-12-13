@@ -295,6 +295,10 @@ pub fn draw_pkx(header: Header, pkx: &impl Pkx, pkx_type: PkxType, slot: Option<
     print_stat!(pkx.iv_spe(), pkx.ev_spe(), Spe, &nature_stat, "速度");
 }
 
+pub fn g6_pause_keys() -> &'static str {
+    if pnp::g6_pause_mode() == Some(true) { "L+R" } else { "START+SELECT" }
+}
+
 pub fn draw_controls_help() {
     pnp::println!("START+↑ 显示/隐藏");
     pnp::println!("↑↓选择 →进入 ←返回");
@@ -302,7 +306,7 @@ pub fn draw_controls_help() {
     let mode = pnp::g6_pause_mode();
     if mode == Some(true) {
         pnp::println!("L+R 暂停");
-        pnp::println!("L 恢复  R 单步");
+        pnp::println!("L/A 恢复  R/↑ 单步");
         if crate::gen6::seed_hook_installed() {
             pnp::println!("A+L 确认并恢复");
             pnp::println!("A+R 确认并单步");

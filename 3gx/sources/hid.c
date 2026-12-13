@@ -18,6 +18,13 @@ void scan_input()
   }
 }
 
+// Replace only this overlay sample. The game and pause loop read live HID.
+void set_menu_press(u32 key)
+{
+  g_previous_keys = 0;
+  g_current_keys = key;
+}
+
 u32 get_current_keys()
 {
   return g_current_keys;

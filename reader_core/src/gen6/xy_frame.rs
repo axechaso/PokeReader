@@ -1,5 +1,5 @@
 use super::{
-    draw::{draw_daycare, draw_pkx, draw_radar, draw_rng, PkxType},
+    draw::{draw_daycare, draw_pkx, draw_radar, draw_rng, draw_seed_rng, PkxType},
     reader::Gen6Reader,
     rng::Gen6Rng,
 };
@@ -104,7 +104,7 @@ pub fn run_xy_frame() {
             let slot = state.party_menu.update_headless(is_locked);
             draw_pkx(header, &reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
-        XyView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
+        XyView::SeedRng => draw_seed_rng(&mut state.seed_keys, is_locked, &reader, &state.rng),
         XyView::HelpMenu => state.help_menu.update_and_draw(header),
         XyView::MainMenu => {
             state.main_menu.update_view();

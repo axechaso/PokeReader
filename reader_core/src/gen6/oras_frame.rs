@@ -1,6 +1,6 @@
 use super::{
     draw::{
-        draw_daycare, draw_dex_nav, draw_mirage_spot, draw_pkx, draw_rng, PkxType,
+        draw_daycare, draw_dex_nav, draw_mirage_spot, draw_pkx, draw_rng, draw_seed_rng, PkxType,
     },
     reader::Gen6Reader,
     rng::Gen6Rng,
@@ -113,7 +113,7 @@ pub fn run_oras_frame() {
             let slot = state.party_menu.update_headless(is_locked);
             draw_pkx(header, &reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
-        OrasView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
+        OrasView::SeedRng => draw_seed_rng(&mut state.seed_keys, is_locked, &reader, &state.rng),
         OrasView::MirageSpot => draw_mirage_spot(header, &reader),
         OrasView::HelpMenu => state.help_menu.update_and_draw(header),
         OrasView::MainMenu => {

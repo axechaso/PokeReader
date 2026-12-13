@@ -1,5 +1,5 @@
 use crate::{
-    draw::{draw_keys, label_value, ACCENT, GREEN, HINT, MUTED_CYAN, RED, SEED_COLOR},
+    draw::{draw_keys, g6_pause_keys, label_value, ACCENT, GREEN, HINT, MUTED_CYAN, RED, SEED_COLOR},
     pnp::{self, Button},
     time_lock::{self, SeedTimeAction as Action},
     utils::menu::Menu,
@@ -9,7 +9,7 @@ use time_lock_core::date::{DateField, DateTime};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Game {
-    Gen6,
+    Gen6 { initial_seed: u32, save_variable: u32 },
     Gen7,
 }
 
@@ -92,7 +92,7 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         return;
     }
     let supported = match game {
-        Game::Gen6 => crate::gen6::seed_hook_installed(),
+        Game::Gen6 { .. } => crate::gen6::seed_hook_installed(),
         Game::Gen7 => crate::gen7::seed_hook_installed(),
     };
     let capture = (game == Game::Gen7)
@@ -117,8 +117,7 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     };
     let view = action.map_or(view, |a| time_lock::seed_time_editor(Some(a)));
 
-    let shoulder = game == Game::Gen6 && pnp::g6_pause_mode() == Some(true);
-    let timer = game == Game::Gen6 && supported;
+    let timer = matches!(game, Game::Gen6 { .. }) && supported;
     draw_keys(menu_locked, if view.editing { "←放弃修改并返回 X+Y锁定" } else { "←返回 X+Y锁定" });
     if timer {
         draw_timer();
@@ -139,7 +138,10 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         pnp::println!(color = SEED_COLOR, "启动时间 {}", Seconds(view.target));
     }
 
-    if game == Game::Gen7 {
+    if let Game::Gen6 { initial_seed, save_variable } = game {
+        pnp::println!(color = SEED_COLOR, "初始 Seed {:08X}", initial_seed);
+        pnp::println!("存档参数 {:08X}", save_variable);
+    } else {
         let device = if pnp::is_citra() { "Citra" } else { "实机" };
         if let Some((start, profile)) = measured {
             pnp::println!("本次启动 {}", Seconds(start));
@@ -180,9 +182,8 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
                 pnp::println!(color = MUTED_CYAN, "Y 锁定本次 Tick 和 Offset");
             }
         }
-        if game == Game::Gen6 {
-            let mode = if shoulder { "L+R" } else { "START+SELECT" };
-            pnp::println!(color = HINT, "Y+↓ 切换暂停键 {}", mode);
+        if matches!(game, Game::Gen6 { .. }) {
+            pnp::println!(color = HINT, "Y+↓ 切换暂停键 {}", g6_pause_keys());
         }
     }
     if !view.message.is_empty() {

@@ -3,8 +3,8 @@ use super::{
     rng::Gen6Rng,
 };
 use crate::{
-    draw::{yes_no, Header, ACCENT, SEED_COLOR},
-    pnp,
+    draw::{g6_pause_keys, label_value, yes_no, Header, ACCENT, HINT, SEED_COLOR},
+    pnp, seed_menu,
     utils::{format_egg_parent, is_daycare_masuda_method},
 };
 
@@ -35,16 +35,26 @@ pub fn draw_mt(rng: &Gen6Rng) {
 }
 
 pub fn draw_rng(header: Header, reader: &Gen6Reader, rng: &Gen6Rng) {
+    let keys = if header.locked { "X+Y解锁 " } else { "←返回 X+Y锁定 " };
+    pnp::pair(keys, HINT, g6_pause_keys(), SEED_COLOR);
     if let Some(frame) = crate::time_lock::last_y_confirm_frame() {
-        header.value(format_args!("  seed确认帧 {frame}"));
+        label_value(header.label, format_args!("  seed确认帧 {frame}"));
     } else {
-        header.title();
+        pnp::println_impl(header.label, ACCENT);
     }
     draw_mt(rng);
     draw_tinymt(reader, rng);
     pnp::println!("Seed 哈希 {:08X}", rng.seed_hash());
     pnp::println!("存档参数 {:08X}", reader.seed_save_variable());
     pnp::println!("TSV {}  TRV {:X}", reader.tsv(), reader.trv());
+}
+
+pub fn draw_seed_rng(keys: &mut seed_menu::Shortcuts, locked: bool, reader: &Gen6Reader, rng: &Gen6Rng) {
+    let game = seed_menu::Game::Gen6 {
+        initial_seed: rng.mt().init_seed(),
+        save_variable: reader.seed_save_variable(),
+    };
+    seed_menu::draw(keys, game, locked);
 }
 
 pub fn draw_daycare(header: Header, daycare: &Daycare) {

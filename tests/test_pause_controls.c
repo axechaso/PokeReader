@@ -40,6 +40,20 @@ void scan_input(void)
 u32 get_current_keys(void) { return overlay_keys; }
 u32 get_previous_keys(void) { return previous_overlay_keys; }
 
+void set_menu_press(u32 key)
+{
+    previous_overlay_keys = 0;
+    overlay_keys = key;
+}
+
+static u32 menu_edge(u32 held)
+{
+    previous_overlay_keys = overlay_keys;
+    overlay_keys = held;
+    sample_pause_controls();
+    return overlay_keys & ~previous_overlay_keys;
+}
+
 void svcSleepThread(s64 ns) { assert(ns == 8000000 || ns == 50000000); }
 
 static bool update(void)
@@ -89,6 +103,37 @@ static void test_single_update_and_confirm_once_per_a_hold(void)
     assert(!update());
 }
 
+static void test_paused_up_and_a_also_reach_the_menu(void)
+{
+    init_pause_controls(pokemon_y);
+    enable_y_logic_pause();
+    completed = 393;
+    INPUT(mode_chord);
+    assert(!update());
+    INPUT(pause_chord, KEY_R, 0, KEY_DUP);
+    assert(!update() && completed == 395);
+    assert(menu_edge(KEY_DUP) == KEY_DUP);
+    assert(menu_edge(KEY_DUP) == 0);
+
+    // Only the logic loop sees the release. Holding Up must not auto-step.
+    INPUT(KEY_DUP, KEY_DUP, 0, KEY_DUP);
+    assert(!update() && completed == 396);
+    assert(menu_edge(KEY_DUP) == KEY_DUP);
+    assert(menu_edge(KEY_DUP) == 0);
+
+    // The game skips a draw between Up and A. Both edges must survive in order.
+    INPUT(KEY_DUP, 0, KEY_DUP);
+    assert(!update() && completed == 397);
+    INPUT(KEY_DUP, 0, KEY_A);
+    assert(update() && completed == 398);
+    assert(menu_edge(0) == KEY_DUP);
+    assert(menu_edge(0) == KEY_A);
+    assert(menu_edge(0) == 0);
+    INPUT(0);
+    assert(!update());
+    wait_if_paused();
+}
+
 static void test_mode_switch_hands_off_the_existing_pause(void)
 {
     init_pause_controls(pokemon_y);
@@ -136,7 +181,19 @@ static void test_other_titles_still_step_at_the_bottom_screen(void)
     INPUT(pause_chord, KEY_R, 0, KEY_R);
     wait_if_paused();
     assert(samples_left == 0);
-    INPUT(KEY_R, 0, KEY_L);
+    INPUT(KEY_R, 0, KEY_DUP);
+    wait_if_paused();
+    assert(samples_left == 0);
+    assert(menu_edge(KEY_DUP) == KEY_DUP);
+    INPUT(KEY_DUP, 0, KEY_A);
+    wait_if_paused();
+    assert(samples_left == 0);
+    assert(menu_edge(KEY_A) == KEY_A);
+    assert(menu_edge(KEY_A) == 0);
+    wait_if_paused();
+
+    assert(menu_edge(pause_chord) == pause_chord);
+    INPUT(pause_chord, 0, KEY_L);
     wait_if_paused();
     assert(samples_left == 0);
     wait_if_paused();
@@ -232,6 +289,7 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
+    test_paused_up_and_a_also_reach_the_menu();
     test_mode_switch_hands_off_the_existing_pause();
     test_other_titles_still_step_at_the_bottom_screen();
     test_seed_frame_refresh_validates_the_retained_draw();

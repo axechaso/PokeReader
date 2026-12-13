@@ -19,6 +19,7 @@ enum {
     KEY_A = 1 << 0,
     KEY_SELECT = 1 << 2,
     KEY_START = 1 << 3,
+    KEY_DUP = 1 << 6,
     KEY_DDOWN = 1 << 7,
     KEY_R = 1 << 8,
     KEY_L = 1 << 9,
