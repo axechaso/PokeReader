@@ -1,5 +1,5 @@
 use super::{
-    draw::{draw_header, draw_pkx, draw_research, draw_rng},
+    draw::{draw_pkx, draw_research, draw_rng},
     hook::{measured_div, reset_rng_advance},
     reader::Gen2Reader,
 };
@@ -78,18 +78,24 @@ pub fn run_frame() {
 
     let is_locked = state.main_menu.update_lock();
     state.view = state.main_menu.next_view(CrystalView::MainMenu, state.view);
-    draw_header(state.main_menu.label(state.view), is_locked);
+    let header = state.main_menu.header(state.view);
 
     match state.view {
-        CrystalView::Rng => draw_rng(&reader),
-        CrystalView::Wild => draw_pkx(&reader.wild()),
-        CrystalView::Party => {
-            let slot = state.party_menu.update_and_draw(is_locked);
-            draw_pkx(&reader.party((slot - 1) as u8));
+        CrystalView::Rng => {
+            header.title();
+            draw_rng(&reader);
         }
-        CrystalView::Egg => draw_pkx(&reader.egg()),
-        CrystalView::Research => draw_research(&reader, state.frame),
-        CrystalView::HelpMenu => state.help_menu.update_and_draw(is_locked),
+        CrystalView::Wild => draw_pkx(header, None, &reader.wild()),
+        CrystalView::Party => {
+            let slot = state.party_menu.update_headless(is_locked);
+            draw_pkx(header, Some(slot), &reader.party((slot - 1) as u8));
+        }
+        CrystalView::Egg => draw_pkx(header, None, &reader.egg()),
+        CrystalView::Research => {
+            header.title();
+            draw_research(&reader, state.frame);
+        }
+        CrystalView::HelpMenu => state.help_menu.update_and_draw(header),
         CrystalView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

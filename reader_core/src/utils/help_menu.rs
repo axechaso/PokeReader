@@ -1,5 +1,5 @@
 use super::sub_menu::SubMenu;
-use crate::draw::{draw_controls_help, draw_misc_help};
+use crate::draw::{draw_controls_help, draw_keys, draw_misc_help, label_value, Header, GREEN, RED, WHITE};
 use crate::pnp;
 
 fn no_game_specific_help() {
@@ -33,11 +33,11 @@ fn view(slot: usize) -> HelpView {
     }
 }
 
-fn print_view(help_view: &HelpView) {
+fn page_name(help_view: &HelpView) -> &'static str {
     match help_view {
-        HelpView::Controls => pnp::println!("基本按键"),
-        HelpView::SpecificControls => pnp::println!("本作按键"),
-        HelpView::Misc => pnp::println!("其他信息"),
+        HelpView::Controls => "基本按键",
+        HelpView::SpecificControls => "本作按键",
+        HelpView::Misc => "其他信息",
     }
 }
 
@@ -50,10 +50,10 @@ impl HelpMenu {
         }
     }
 
-    pub fn update_and_draw(&mut self, is_locked: bool) {
-        let help_view = view(self.sub_menu.update_headless(is_locked));
-        print_view(&help_view);
-        pnp::println!("↑ 前一页   ↓ 后一页");
+    pub fn update_and_draw(&mut self, header: Header) {
+        let help_view = view(self.sub_menu.update_headless(header.locked));
+        draw_keys(header.locked, "←返回 ↑↓换页 X+Y锁定");
+        label_value(header.label, format_args!("  {}", page_name(&help_view)));
         pnp::println!("");
 
         match help_view {
@@ -63,14 +63,15 @@ impl HelpMenu {
                 draw_misc_help();
                 use crate::title::{loaded_title, LoadedTitle::*};
                 if matches!(loaded_title(), Ok(X | Y | Or | As | S | M | Us | Um)) {
-                    if !is_locked && pnp::is_just_pressed(pnp::Button::Y) {
+                    if !header.locked && pnp::is_just_pressed(pnp::Button::Y) {
                         self.export_result = Some(crate::time_lock::export_trace());
                     }
-                    pnp::println!("{}", match self.export_result {
-                        Some(true) => "已导出 Seed 日志",
-                        Some(false) => "导出失败，按 Y 重试",
-                        None => "Y 导出 Seed 日志",
-                    });
+                    match self.export_result {
+                        Some(true) => pnp::println_impl("已导出 Seed 日志", GREEN),
+                        Some(false) => pnp::println_impl("导出失败，按 Y 重试", RED),
+                        None if !header.locked => pnp::println_impl("Y 导出 Seed 日志", WHITE),
+                        None => {}
+                    }
                 }
             }
         }

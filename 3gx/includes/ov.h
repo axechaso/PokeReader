@@ -18,6 +18,9 @@ u32 ovLayoutRows(u32 *rows, const char lines[][OV_LINE_BYTES], u32 count);
 // Clip at a complete character, returning the width of the copied text in pixels.
 u32 ovCopyLine(char *dest, const char *src, u32 size, u32 max_width);
 
+// One optional color change at a UTF-8 byte boundary. Zero means a single color.
+typedef struct { u32 start, color; } OvSuffix;
+void ovDrawLine(u32 addr, u32 stride, u32 format, u32 row, char *line, u32 color, OvSuffix suffix);
 void ovHighlightDigits(u32 addr, u32 stride, u32 format, u32 row, const char *line, u32 start, u32 count);
 void ovDrawTranspartBlackRect(u32 addr, u32 stride, u32 format, int r, int c, int h, int w, u8 level);
 void ovDrawPixel(u32 addr, u32 stride, u32 format, int posR, int posC, u32 r, u32 g, u32 b);

@@ -59,11 +59,40 @@ static void clipped_and_invalid_input(void)
 #ifdef __linux__
 // Link this test with -no-pie so the emulated 32-bit framebuffer is addressable.
 static u8 pixels[SCREEN_WIDTH * SCREEN_HEIGHT * 3 + 32];
+static void test_split_colors(u32 fmt, u32 stride)
+{
+    // Compare the composite row with two independently positioned strings.
+    static u8 expected[sizeof(pixels)];
+    char text[] = "野生宝可梦[1]  杖尾鳞甲龙";
+    const u32 split = strlen("野生宝可梦");
+    const u32 addr = (u32)(uintptr_t)pixels;
+    memset(pixels, 0, sizeof(pixels));
+    ovDrawString(addr, stride, fmt, SCREEN_WIDTH, OV_SECOND_ROW, OV_LEFT,
+                 155, 223, 255, (u8 *)"野生宝可梦");
+    memcpy(expected, pixels, sizeof(pixels));
+    // Neither a truncated UTF-8 prefix nor an out-of-bounds offset may split a row.
+    char title[] = "野生宝可梦";
+    const u32 invalid[] = {0, split - 1, split, UINT32_MAX};
+    for (unsigned i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i) {
+        memset(pixels, 0, sizeof(pixels));
+        ovDrawLine(addr, stride, fmt, OV_SECOND_ROW, title, 0x9bdfff, (OvSuffix){invalid[i], 0xffd787});
+        assert(!memcmp(pixels, expected, sizeof(pixels)));
+    }
+    ovDrawString(addr, stride, fmt, SCREEN_WIDTH, OV_SECOND_ROW, OV_LEFT + 5 * 12,
+                 255, 215, 135, (u8 *)"[1]  杖尾鳞甲龙");
+    memcpy(expected, pixels, sizeof(pixels));
+    memset(pixels, 0, sizeof(pixels));
+    ovDrawLine(addr, stride, fmt, OV_SECOND_ROW, text, 0x9bdfff, (OvSuffix){split, 0xffd787});
+    assert(!memcmp(pixels, expected, sizeof(pixels)));
+    assert(strcmp(text, "野生宝可梦[1]  杖尾鳞甲龙") == 0);
+}
+
 static void test_pixels(void)
 {
     assert((uintptr_t)pixels <= UINT32_MAX);
     for (u32 fmt = 1; fmt <= 3; fmt++) {
         const u32 stride = fmt == 1 ? 720 : 480;
+        test_split_colors(fmt, stride);
         const u32 end = stride * SCREEN_WIDTH;
         memset(pixels, 0, sizeof(pixels));
         ovDrawString((u32)(uintptr_t)pixels, stride, fmt, 400, 226, 388,

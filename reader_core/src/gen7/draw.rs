@@ -1,6 +1,6 @@
 use super::reader::Gen7Reader;
 use crate::{
-    draw::{yes_no, SEED_COLOR},
+    draw::{yes_no, Header, SEED_COLOR},
     pnp,
     rng::{RngWrapper, Sfmt32, Sfmt64},
     utils::{format_egg_parent, is_daycare_masuda_method},
@@ -8,13 +8,13 @@ use crate::{
 
 pub use crate::draw::{draw_pkx, draw_pkx_brief, get_pp, print_pp, PkxType, GREEN, RED, WHITE};
 
-pub fn draw_rng(reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
+pub fn draw_rng(header: Header, reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
     let sfmt_state = rng.current_state();
 
+    header.value(format_args!("  推进帧数 {}", rng.advances()));
     pnp::println!(color = SEED_COLOR, "初始 Seed {:08X}", rng.init_seed());
     pnp::println!("状态 [1] {:08X}", (sfmt_state & 0xffffffff) as u32);
     pnp::println!("状态 [0] {:08X}", (sfmt_state >> 32) as u32);
-    pnp::println!("推进帧数 {}", rng.advances());
     pnp::println!("");
     pnp::println!("七代 TID {}", reader.g7tid());
     pnp::println!("TSV {}  TRV {:X}", reader.tsv(), reader.trv());
@@ -22,7 +22,7 @@ pub fn draw_rng(reader: &Gen7Reader, rng: &RngWrapper<Sfmt64>) {
     pnp::println!("NPC 数量 {}", reader.npc_count());
 }
 
-pub fn draw_sos(reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sfmt32>, slot: u32, correction: u32) {
+pub fn draw_sos(header: Header, reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sfmt32>, slot: u32, correction: u32) {
     let sos_seed = reader.sos_seed();
     let sos_state = reader.sos_state();
     let sos_chain_length = reader.sos_chain();
@@ -30,8 +30,8 @@ pub fn draw_sos(reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sfmt32>, slot: u32
     sos_rng.reinit_if_needed(sos_seed);
     sos_rng.update_advances(sos_state);
 
+    header.value(format_args!("  连锁次数 {sos_chain_length}"));
     pnp::println!(color = SEED_COLOR, "SOS Seed {:08X}", sos_rng.init_seed());
-    pnp::println!("连锁次数 {}", sos_chain_length);
     pnp::println!("当前状态 {:08X}", sos_state);
     pnp::println!("推进数 {}", sos_rng.advances());
     pnp::println!("");
@@ -47,7 +47,7 @@ pub fn draw_sos(reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sfmt32>, slot: u32
     draw_pkx_brief(&reader.sos_ally_pkm(slot, correction));
 }
 
-pub fn draw_daycare(reader: &Gen7Reader) {
+pub fn draw_daycare(header: Header, reader: &Gen7Reader) {
     let is_egg_ready = reader.is_egg_ready();
     let parent1 = reader.egg_parent_1();
     let parent2 = reader.egg_parent_2();
@@ -55,11 +55,7 @@ pub fn draw_daycare(reader: &Gen7Reader) {
     let has_shiny_charm = reader.has_shiny_charm();
     let is_masuda_method = is_daycare_masuda_method(&parent1, &parent2);
 
-    pnp::println!(
-        color = if is_egg_ready { GREEN } else { WHITE },
-        "有蛋 {}",
-        yes_no(is_egg_ready)
-    );
+    header.value(format_args!("    有蛋 {}", yes_no(is_egg_ready)));
     pnp::println!("{}", format_egg_parent(1, &parent1));
     pnp::println!("{}", format_egg_parent(2, &parent2));
     pnp::println!("");

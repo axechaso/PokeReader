@@ -11,6 +11,42 @@ pub const RED: u32 = 0xffa3a3;
 pub const MUTED_CYAN: u32 = 0x82e5de;
 pub const ACCENT: u32 = 0x9bdfff;
 pub const SEED_COLOR: u32 = 0xffd787;
+pub const HINT: u32 = 0xbac7d1;
+
+pub fn draw_keys(locked: bool, keys: &str) {
+    pnp::println_impl(if locked { "X+Y解锁" } else { keys }, HINT);
+}
+
+pub fn label_value(label: &str, value: impl core::fmt::Display) {
+    pnp::pair(label, ACCENT, value, SEED_COLOR);
+}
+
+#[derive(Clone, Copy)]
+pub struct Header {
+    pub label: &'static str,
+    pub locked: bool,
+}
+
+impl Header {
+    pub fn title(self) {
+        draw_keys(self.locked, "←返回 X+Y锁定");
+        pnp::println_impl(self.label, ACCENT);
+    }
+
+    pub fn value(self, value: impl core::fmt::Display) {
+        draw_keys(self.locked, "←返回 X+Y锁定");
+        label_value(self.label, value);
+    }
+
+    pub fn pokemon(self, slot: Option<usize>, species: &str) {
+        if let Some(n) = slot {
+            draw_keys(self.locked, "←返回 ↑↓选位 X+Y锁定");
+            label_value(self.label, format_args!("[{n}]  {species}"));
+        } else {
+            self.value(format_args!("   {species}"));
+        }
+    }
+}
 
 pub fn yes_no(value: bool) -> &'static str {
     if value {
@@ -185,21 +221,21 @@ pub fn print_pp(pp: u32) {
 pub fn print_title() {
     match loaded_title() {
         Ok(title) => match title {
-            LoadedTitle::S => pnp::println!(color = 0xffc785, " 宝可梦 太阳"),
-            LoadedTitle::M => pnp::println!(color = 0xcbb0ff, " 宝可梦 月亮"),
-            LoadedTitle::Us => pnp::println!(color = 0xffac80, " 宝可梦 究极之日"),
-            LoadedTitle::Um => pnp::println!(color = 0xd8b1ed, " 宝可梦 究极之月"),
-            LoadedTitle::X => pnp::println!(color = ACCENT, " 宝可梦 X"),
-            LoadedTitle::Y => pnp::println!(color = 0xffa4bc, " 宝可梦 Y"),
-            LoadedTitle::Or => pnp::println!(color = 0xff9d96, " 宝可梦 欧米伽红宝石"),
-            LoadedTitle::As => pnp::println!(color = 0xa0beff, " 宝可梦 阿尔法蓝宝石"),
-            LoadedTitle::Transporter => pnp::println!(color = 0xe5eea0, " 宝可梦传送"),
+            LoadedTitle::S => pnp::println!(color = SEED_COLOR, " 宝可梦 太阳"),
+            LoadedTitle::M => pnp::println!(color = SEED_COLOR, " 宝可梦 月亮"),
+            LoadedTitle::Us => pnp::println!(color = SEED_COLOR, " 宝可梦 究极之日"),
+            LoadedTitle::Um => pnp::println!(color = SEED_COLOR, " 宝可梦 究极之月"),
+            LoadedTitle::X => pnp::println!(color = SEED_COLOR, " 宝可梦 X"),
+            LoadedTitle::Y => pnp::println!(color = SEED_COLOR, " 宝可梦 Y"),
+            LoadedTitle::Or => pnp::println!(color = SEED_COLOR, " 宝可梦 欧米伽红宝石"),
+            LoadedTitle::As => pnp::println!(color = SEED_COLOR, " 宝可梦 阿尔法蓝宝石"),
+            LoadedTitle::Transporter => pnp::println!(color = SEED_COLOR, " 宝可梦传送"),
             LoadedTitle::CrystalEn
             | LoadedTitle::CrystalDe
             | LoadedTitle::CrystalFr
             | LoadedTitle::CrystalEs
             | LoadedTitle::CrystalIt => {
-                pnp::println!(color = ACCENT, " 宝可梦 水晶版")
+                pnp::println!(color = SEED_COLOR, " 宝可梦 水晶版")
             }
         },
         Err(_error) => {
@@ -216,15 +252,7 @@ pub fn shiny_type(pkx: &impl Pkx) -> &'static str {
     }
 }
 
-// Keep the two longest fields on separate lines. Slot and species together
-// fit even for a five-character name, without shrinking the Chinese glyphs.
-fn draw_identity(pkx: &impl Pkx, slot: Option<usize>) {
-    let species = zh_names::species(pkx.species());
-    if let Some(n) = slot {
-        pnp::println!(color = SEED_COLOR, "↑↓ 位置 {}   {}", n, species);
-    } else {
-        pnp::println!(color = SEED_COLOR, "{}", species);
-    }
+fn draw_identity(pkx: &impl Pkx) {
     pnp::println!(
         color = get_shiny_color(pkx.is_shiny()),
         "性格 {}    {}",
@@ -236,7 +264,8 @@ fn draw_identity(pkx: &impl Pkx, slot: Option<usize>) {
 }
 
 pub fn draw_pkx_brief(pkx: &impl Pkx) {
-    draw_identity(pkx, None);
+    pnp::println_impl(zh_names::species(pkx.species()), SEED_COLOR);
+    draw_identity(pkx);
     pnp::println!("觉醒力量 {}", hidden_power_name(pkx.hidden_power_t()));
     pnp::println!(
         "个体值 {}/{}/{}/{}/{}/{}",
@@ -244,8 +273,9 @@ pub fn draw_pkx_brief(pkx: &impl Pkx) {
     );
 }
 
-pub fn draw_pkx(pkx: &impl Pkx, pkx_type: PkxType, slot: Option<usize>) {
-    draw_identity(pkx, slot);
+pub fn draw_pkx(header: Header, pkx: &impl Pkx, pkx_type: PkxType, slot: Option<usize>) {
+    header.pokemon(slot, zh_names::species(pkx.species()));
+    draw_identity(pkx);
     let power = hidden_power_name(pkx.hidden_power_t());
     match pkx_type {
         PkxType::Wild => {
@@ -286,17 +316,16 @@ pub fn draw_controls_help() {
             pnp::println!("Y+↓ 切换为 L/R");
         }
     }
-    pnp::println!("");
 }
 
 pub fn draw_misc_help() {
     pnp::println!(color = ACCENT, "PokeReader");
     draw_version();
     pnp::println!("");
-    pnp::println!("当前游戏");
+    pnp::println!(color = ACCENT, "当前游戏");
     print_title();
     pnp::println!("");
-    pnp::println!("乱数资料");
+    pnp::println!(color = ACCENT, "乱数资料");
     pnp::println!(color = MUTED_CYAN, " PokemonRNG.com");
     match loaded_title() {
         Ok(LoadedTitle::CrystalEn)
@@ -310,15 +339,4 @@ pub fn draw_misc_help() {
 
 pub fn draw_version() {
     pnp::println!(" 版本 {} {}", VERSION, GIT_HASH.trim_end());
-}
-
-pub fn draw_header(label: &str, is_locked: bool) {
-    let hint = if is_locked {
-        "X+Y 解锁菜单"
-    } else if label.is_empty() {
-        "↑↓选择 →进入 ←返回"
-    } else {
-        label
-    };
-    pnp::println!(color = ACCENT, "{}", hint);
 }

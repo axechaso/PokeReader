@@ -89,22 +89,23 @@ pub fn run_xy_frame() {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = crate::seed_menu::navigate(&state.main_menu, XyView::MainMenu, state.view, XyView::SeedRng, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, XyView::MainMenu, state.view, XyView::SeedRng);
+    let header = state.main_menu.header(state.view);
 
     match state.view {
-        XyView::Rng => draw_rng(&reader, &state.rng),
-        XyView::Daycare => draw_daycare(&reader.daycare1()),
+        XyView::Rng => draw_rng(header, &reader, &state.rng),
+        XyView::Daycare => draw_daycare(header, &reader.daycare1()),
         XyView::Wild => {
             let slot = state.wild_menu.update_headless(is_locked);
-            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
+            draw_pkx(header, &reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
         }
-        XyView::Radar => draw_radar(&reader, &state.rng),
+        XyView::Radar => draw_radar(header, &reader, &state.rng),
         XyView::Party => {
             let slot = state.party_menu.update_headless(is_locked);
-            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
+            draw_pkx(header, &reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
         XyView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
-        XyView::HelpMenu => state.help_menu.update_and_draw(is_locked),
+        XyView::HelpMenu => state.help_menu.update_and_draw(header),
         XyView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

@@ -18,7 +18,7 @@ use core::sync::atomic::{fence, Ordering};
 use once_cell::unsync::Lazy;
 
 fn gen7_specific_help() {
-    pnp::println!("闯入对战 (SOS)");
+    pnp::println!(color = crate::draw::SEED_COLOR, "闯入对战 (SOS)");
     pnp::println!("X+→ 将当前伙伴设为呼唤方");
     pnp::println!("原呼唤方倒下后使用");
     pnp::println!("");
@@ -142,15 +142,19 @@ fn run_frame(reader: Gen7Reader) {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = crate::seed_menu::navigate(&state.main_menu, Gen7View::MainMenu, state.view, Gen7View::SeedRng, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, Gen7View::MainMenu, state.view, Gen7View::SeedRng);
+    let header = state.main_menu.header(state.view);
 
     match state.view {
-        Gen7View::Rng if state.main_rng.last_seed.is_some() => draw_rng(&reader, &state.main_rng.sfmt),
-        Gen7View::Rng => pnp::println!("等待主乱数初始化"),
-        Gen7View::Daycare => draw_daycare(&reader),
+        Gen7View::Rng if state.main_rng.last_seed.is_some() => draw_rng(header, &reader, &state.main_rng.sfmt),
+        Gen7View::Rng => {
+            header.title();
+            pnp::println!("等待主乱数初始化");
+        }
+        Gen7View::Daycare => draw_daycare(header, &reader),
         Gen7View::WildPokemon => {
             let slot = state.wild_menu.update_headless(is_locked);
-            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
+            draw_pkx(header, &reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
         }
         Gen7View::Sos => {
             let prev_caller_slot = state.sos_menu.counter_value();
@@ -161,19 +165,19 @@ fn run_frame(reader: Gen7Reader) {
                 reader.ally_slot(prev_caller_slot as u32, prev_correction_value) as usize + 1,
             );
             let correction_value = state.sos_menu.captured_value();
-            draw_sos(&reader, &mut state.sos_rng, caller_slot as u32, correction_value);
+            draw_sos(header, &reader, &mut state.sos_rng, caller_slot as u32, correction_value);
         }
-        Gen7View::Box => draw_pkx(&reader.box_pkm(), PkxType::Tame, None),
+        Gen7View::Box => draw_pkx(header, &reader.box_pkm(), PkxType::Tame, None),
         Gen7View::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen7, is_locked),
         Gen7View::Party => {
             let slot = state.party_menu.update_headless(is_locked);
-            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
+            draw_pkx(header, &reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
         Gen7View::Pelago => {
             let slot = state.pelago_menu.update_headless(is_locked);
-            draw_pkx(&reader.pelago_pkm((slot - 1) as u32), PkxType::Wild, Some(slot))
+            draw_pkx(header, &reader.pelago_pkm((slot - 1) as u32), PkxType::Wild, Some(slot))
         }
-        Gen7View::HelpMenu => state.help_menu.update_and_draw(is_locked),
+        Gen7View::HelpMenu => state.help_menu.update_and_draw(header),
         Gen7View::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

@@ -1,5 +1,5 @@
 use super::{
-    draw::{draw_header, draw_pkx, draw_rng, PkxType},
+    draw::{draw_pkx, draw_rng, PkxType},
     reader::TransporterReader,
     rng::TransporterRng,
 };
@@ -66,15 +66,18 @@ pub fn run_frame() {
 
     let is_locked = state.main_menu.update_lock();
     state.view = state.main_menu.next_view(TransporterView::MainMenu, state.view);
-    draw_header(state.main_menu.label(state.view), is_locked);
+    let header = state.main_menu.header(state.view);
 
     match state.view {
-        TransporterView::Rng => draw_rng(&state.rng),
+        TransporterView::Rng => {
+            header.title();
+            draw_rng(&state.rng);
+        }
         TransporterView::Pokemon => {
             let slot = state.pokemon_menu.update_headless(is_locked);
-            draw_pkx(&reader.transported_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
+            draw_pkx(header, &reader.transported_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
-        TransporterView::HelpMenu => state.help_menu.update_and_draw(is_locked),
+        TransporterView::HelpMenu => state.help_menu.update_and_draw(header),
         TransporterView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

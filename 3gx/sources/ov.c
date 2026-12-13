@@ -218,6 +218,23 @@ void ovDrawString(u32 addr, u32 stride, u32 format, u32 scrnWidth, int posR, int
   }
 }
 
+// Split only clipped UTF-8 lines, keeping the original buffer intact for
+// paused frame redraws and the date-field highlight.
+void ovDrawLine(u32 addr, u32 stride, u32 format, u32 row, char *line, u32 color, OvSuffix suffix)
+{
+  u32 x = OV_LEFT;
+  if (suffix.start && suffix.start < strlen(line) && ((u8)line[suffix.start] & 0xc0) != 0x80) {
+    char prefix[OV_LINE_BYTES];
+    x += ovCopyLine(prefix, line, suffix.start, OV_MAX_WIDTH);
+    ovDrawString(addr, stride, format, SCREEN_WIDTH, row, OV_LEFT, color >> 16 & 255,
+                 color >> 8 & 255, color & 255, (u8 *)prefix);
+    line += suffix.start;
+    color = suffix.color;
+  }
+  ovDrawString(addr, stride, format, SCREEN_WIDTH, row, x, color >> 16 & 255,
+               color >> 8 & 255, color & 255, (u8 *)line);
+}
+
 // A selected date field is an ASCII run in a clipped UTF-8 line.
 void ovHighlightDigits(u32 addr, u32 stride, u32 format, u32 row, const char *line, u32 start, u32 count)
 {

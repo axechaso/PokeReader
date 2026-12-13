@@ -1,5 +1,5 @@
 use crate::{
-    draw::{ACCENT, SEED_COLOR, WHITE},
+    draw::{draw_keys, Header, SEED_COLOR, WHITE},
     pnp,
     pnp::Button,
     utils::CircularCounter,
@@ -44,14 +44,21 @@ impl<Value: Copy> Menu<Value> {
         }
     }
 
-    pub fn label(&self, value: Value) -> &'static str
+    pub fn header(&self, value: Value) -> Header
     where
         Value: Eq,
     {
-        self.options.iter().find(|o| o.value == value).map_or("", |o| o.label)
+        Header {
+            label: self.options.iter().find(|o| o.value == value).map_or("", |o| o.label),
+            locked: self.is_locked,
+        }
     }
 
     pub fn draw(&self) {
+        draw_keys(self.is_locked, "↑↓选择 →进入 X+Y锁定");
+        if crate::gen6::show_main_timer() {
+            crate::seed_menu::draw_timer();
+        }
         for (index, option) in self.options.iter().enumerate() {
             let (cursor, color) = if self.counter.value() == index + 1 {
                 (">", SEED_COLOR)
@@ -59,9 +66,6 @@ impl<Value: Copy> Menu<Value> {
                 (" ", WHITE)
             };
             pnp::println!(color = color, "{} {}", cursor, option.label);
-        }
-        if !self.is_locked {
-            pnp::println!(color = ACCENT, "X+Y 锁定菜单");
         }
     }
 

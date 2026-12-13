@@ -1,6 +1,6 @@
 use super::rng::TransporterRng;
 use crate::draw::SEED_COLOR;
-pub use crate::draw::{draw_header, draw_pkx, PkxType};
+pub use crate::draw::{draw_pkx, PkxType};
 use crate::pnp;
 
 pub fn draw_rng(rng: &TransporterRng) {

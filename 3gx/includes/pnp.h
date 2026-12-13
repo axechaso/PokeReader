@@ -8,6 +8,7 @@
 // Returns the end column (exclusive) of the modified framebuffer region.
 u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format);
 void host_highlight_digits(u32 start, u32 count);
+void host_color_suffix(u32 start, u32 color);
 void host_print(u32 ptr, u32 size, u32 color);
 void host_read_mem(u32 game_addr, u32 size, u32 out_ptr);
 void host_write_mem(u32 game_addr, u32 size, u32 in_ptr);

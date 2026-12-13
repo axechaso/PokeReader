@@ -98,7 +98,7 @@ pub extern "C" fn run_frame() {
             pnp::println!("");
             pnp::println!("请更新游戏后再使用 PokeReader");
             pnp::println!("");
-            pnp::println!("检测信息");
+            pnp::println!(color = draw::ACCENT, "检测信息");
             pnp::println!(
                 "运行环境 {}",
                 match is_citra {
@@ -109,7 +109,7 @@ pub extern "C" fn run_frame() {
             pnp::println!("更新编号 {}", remaster_version);
             pnp::println!("诊断 {}", debug_info.as_deref().unwrap_or("无"));
             pnp::println!("");
-            pnp::println!("PokeReader 版本");
+            pnp::println!(color = draw::ACCENT, "PokeReader 版本");
             pnp::println!("{} {}", VERSION, GIT_HASH.trim_end());
         }
         Err(TitleError::InvalidTitle) => {}

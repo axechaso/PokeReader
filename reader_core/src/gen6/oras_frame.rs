@@ -94,24 +94,28 @@ pub fn run_oras_frame() {
     }
 
     let is_locked = state.main_menu.update_lock();
-    state.view = crate::seed_menu::navigate(&state.main_menu, OrasView::MainMenu, state.view, OrasView::SeedRng, is_locked);
+    state.view = crate::seed_menu::navigate(&state.main_menu, OrasView::MainMenu, state.view, OrasView::SeedRng);
+    let header = state.main_menu.header(state.view);
 
     match state.view {
-        OrasView::Rng => draw_rng(&reader, &state.rng),
-        OrasView::Daycare1 => draw_daycare(&reader.daycare1()),
-        OrasView::Daycare2 => draw_daycare(&reader.daycare2()),
+        OrasView::Rng => draw_rng(header, &reader, &state.rng),
+        OrasView::Daycare1 => draw_daycare(header, &reader.daycare1()),
+        OrasView::Daycare2 => draw_daycare(header, &reader.daycare2()),
         OrasView::Wild => {
             let slot = state.wild_menu.update_headless(is_locked);
-            draw_pkx(&reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
+            draw_pkx(header, &reader.wild_pkm((slot - 1) as u32), PkxType::Wild, Some(slot));
         }
-        OrasView::DexNav => draw_dex_nav(&reader, &state.rng),
+        OrasView::DexNav => {
+            header.title();
+            draw_dex_nav(&reader, &state.rng);
+        }
         OrasView::Party => {
             let slot = state.party_menu.update_headless(is_locked);
-            draw_pkx(&reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
+            draw_pkx(header, &reader.party_pkm((slot - 1) as u32), PkxType::Tame, Some(slot));
         }
         OrasView::SeedRng => crate::seed_menu::draw(&mut state.seed_keys, crate::seed_menu::Game::Gen6, is_locked),
-        OrasView::MirageSpot => draw_mirage_spot(&reader),
-        OrasView::HelpMenu => state.help_menu.update_and_draw(is_locked),
+        OrasView::MirageSpot => draw_mirage_spot(header, &reader),
+        OrasView::HelpMenu => state.help_menu.update_and_draw(header),
         OrasView::MainMenu => {
             state.main_menu.update_view();
             state.main_menu.draw();

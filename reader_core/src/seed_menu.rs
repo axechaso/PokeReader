@@ -1,5 +1,5 @@
 use crate::{
-    draw::{draw_header, ACCENT, GREEN, MUTED_CYAN, RED, SEED_COLOR, WHITE},
+    draw::{draw_keys, label_value, ACCENT, GREEN, HINT, MUTED_CYAN, RED, SEED_COLOR},
     pnp::{self, Button},
     time_lock::{self, SeedTimeAction as Action},
     utils::menu::Menu,
@@ -14,23 +14,17 @@ pub enum Game {
 }
 
 // Left always follows menu navigation, including when a draft is open.
-pub fn navigate<T: Copy + Eq>(menu: &Menu<T>, main: T, current: T, seed_rng: T, locked: bool) -> T {
+pub fn navigate<T: Copy + Eq>(menu: &Menu<T>, main: T, current: T, seed_rng: T) -> T {
     let next = menu.next_view(main, current);
     if current == seed_rng && next == main && time_lock::seed_time_editing() {
         time_lock::seed_time_editor(Some(Action::Cancel));
-    }
-    if next != seed_rng {
-        draw_header(menu.label(next), locked);
-        if next == main && crate::gen6::show_main_timer() {
-            draw_timer();
-        }
     }
     next
 }
 
 // The paused G6 redraw recognizes this exact prefix on the second row.
-fn draw_timer() {
-    pnp::println!(color = ACCENT, "计时帧 {}", time_lock::y_seed_frame());
+pub fn draw_timer() {
+    label_value("计时帧 ", time_lock::y_seed_frame());
 }
 
 struct Seconds(DateTime);
@@ -92,6 +86,7 @@ impl Shortcuts {
 pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     pnp::set_print_max_len(40);
     if !time_lock::ensure_platform_ready() {
+        draw_keys(menu_locked, "←返回 X+Y锁定");
         pnp::println!(color = ACCENT, "Seed 乱数");
         pnp::println!(color = RED, "时间锁定不可用");
         return;
@@ -124,12 +119,13 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
 
     let shoulder = game == Game::Gen6 && pnp::g6_pause_mode() == Some(true);
     let timer = game == Game::Gen6 && supported;
+    draw_keys(menu_locked, if view.editing { "←放弃修改并返回 X+Y锁定" } else { "←返回 X+Y锁定" });
+    if timer {
+        draw_timer();
+    }
     if view.editing {
         let (name, start, len) = field_span(view.field);
-        pnp::println!(color = ACCENT, "修改时间{}     当前项  {}", if view.dirty { "*" } else { " " }, name);
-        if timer {
-            draw_timer();
-        }
+        label_value(if view.dirty { "修改时间*" } else { "修改时间 " }, format_args!("     当前项  {name}"));
         const PREFIX: &str = "启动时间 ";
         pnp::println!("{}{}", PREFIX, Seconds(view.target));
         pnp::highlight_digits(PREFIX.len() + start, len);
@@ -139,10 +135,7 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
             (true, true) => "时间已锁定",
             (true, false) => "时间未锁定",
         };
-        pnp::println!(color = ACCENT, "Seed 乱数      {}", status);
-        if timer {
-            draw_timer();
-        }
+        label_value("Seed 乱数", format_args!("      {status}"));
         pnp::println!(color = SEED_COLOR, "启动时间 {}", Seconds(view.target));
     }
 
@@ -170,12 +163,10 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         }
     }
 
-    pnp::println!("");
-    if menu_locked {
-        pnp::println!(color = ACCENT, "X+Y 解锁菜单");
-    } else {
+    if !menu_locked {
+        pnp::println!("");
         if view.editing {
-            pnp::println!(color = ACCENT, "L/R 选项  ↑ +1  ↓ -1");
+            pnp::println!(color = HINT, "L/R 选项  ↑ +1  ↓ -1");
             pnp::println!(color = SEED_COLOR, "X -10     Y +10");
             pnp::println!(color = GREEN, "A 保存并锁定  B 取消修改");
         } else {
@@ -191,13 +182,12 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         }
         if game == Game::Gen6 {
             let mode = if shoulder { "L+R" } else { "START+SELECT" };
-            pnp::println!(color = ACCENT, "Y+↓ 切换暂停键 {}", mode);
+            pnp::println!(color = HINT, "Y+↓ 切换暂停键 {}", mode);
         }
-        let hint = if view.editing { "← 放弃修改并返回主菜单" } else { "← 返回" };
-        pnp::println!(color = WHITE, "{}", hint);
     }
     if !view.message.is_empty() {
-        pnp::println!(color = SEED_COLOR, "{}", view.message);
+        let color = if view.message == "保存失败，请重试" { RED } else { SEED_COLOR };
+        pnp::println_impl(view.message, color);
     }
 }
 

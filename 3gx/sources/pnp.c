@@ -17,13 +17,20 @@ u64 game_start_ms = 0;
 
 char print_buffer[OV_MAX_LINES][OV_LINE_BYTES];
 u32 print_buffer_color[OV_MAX_LINES];
+static OvSuffix suffixes[OV_MAX_LINES];
 u32 buffer_index = 0;
 static u32 panel_width;
 static struct { u32 line, start, count; } focus;
+static bool line_accepted;
+
+void host_color_suffix(u32 start, u32 color)
+{
+  if (line_accepted) suffixes[buffer_index - 1] = (OvSuffix){start, color};
+}
 
 void host_highlight_digits(u32 start, u32 count)
 {
-  if (!buffer_index) return;
+  if (!line_accepted) return;
   focus.line = buffer_index - 1;
   focus.start = start;
   focus.count = count;
@@ -32,6 +39,7 @@ void host_highlight_digits(u32 start, u32 count)
 static void reset_print(void)
 {
   buffer_index = 0;
+  line_accepted = false;
   panel_width = 0;
   focus.count = 0;
 }
@@ -46,8 +54,9 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
   }
   if (screenId == 0 && y_logic_shoulder_mode())
   {
-    y_seed_frame_save(framebuffer, stride, format, buffer_index >= 2 ? print_buffer[1] : NULL,
-                      print_buffer_color[1]);
+    // The paused redraw updates just the number, in its original suffix color.
+    const u32 color = suffixes[1].start ? suffixes[1].color : print_buffer_color[1];
+    y_seed_frame_save(framebuffer, stride, format, buffer_index >= 2 ? print_buffer[1] : NULL, color);
   }
   if (buffer_index == 0)
   {
@@ -62,11 +71,7 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
   ovDrawRect((u32)framebuffer, stride, format, 8, 6, 1, panel_width + 12, 100, 217, 222);
   for (u32 i = 0; i < buffer_index; i++)
   {
-    u32 color = print_buffer_color[i];
-    u32 red = (color >> 16) & 0xff;
-    u32 green = (color >> 8) & 0xff;
-    u32 blue = color & 0xff;
-    ovDrawString((u32)framebuffer, stride, format, SCREEN_WIDTH, rows[i], OV_LEFT, red, green, blue, (u8 *)print_buffer[i]);
+    ovDrawLine((u32)framebuffer, stride, format, rows[i], print_buffer[i], print_buffer_color[i], suffixes[i]);
   }
 
   if (focus.count && focus.line < buffer_index) {
@@ -80,11 +85,13 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
 
 void host_print(u32 ptr, u32 size, u32 color)
 {
-  if (buffer_index < OV_MAX_LINES)
+  line_accepted = buffer_index < OV_MAX_LINES;
+  if (line_accepted)
   {
     const u32 width = ovCopyLine(print_buffer[buffer_index], (const char *)ptr, size, OV_MAX_WIDTH);
     if (width > panel_width) panel_width = width;
     print_buffer_color[buffer_index] = color;
+    suffixes[buffer_index] = (OvSuffix){0};
     buffer_index++;
   }
 }

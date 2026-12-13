@@ -12,10 +12,6 @@ impl SubMenu {
         }
     }
 
-    fn draw_header(&self) {
-        pnp::println!(color = crate::draw::ACCENT, "↑↓ 位置 {}", self.counter.value());
-    }
-
     fn update_counter(&mut self, is_locked: bool) {
         if is_locked {
             return;
@@ -28,13 +24,6 @@ impl SubMenu {
         }
     }
 
-    pub fn update_and_draw(&mut self, is_locked: bool) -> usize {
-        self.update_counter(is_locked);
-        self.draw_header();
-        self.counter.value()
-    }
-
-    // For Updating when we want a custom header
     pub fn update_headless(&mut self, is_locked: bool) -> usize {
         self.update_counter(is_locked);
         self.counter.value()

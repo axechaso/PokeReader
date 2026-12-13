@@ -1,8 +1,7 @@
 use super::hook::{add_div_tracker, measured_div, rng_advance, sub_div_tracker};
 use super::pk2::Pk2;
 use super::reader::Gen2Reader;
-pub use crate::draw::draw_header;
-use crate::draw::yes_no;
+use crate::draw::{yes_no, Header, SEED_COLOR};
 use crate::pnp::{self, Button};
 use crate::zh_names;
 
@@ -36,19 +35,19 @@ pub fn draw_rng(reader: &Gen2Reader) {
         None => pnp::println!("正在查找 SDIV 索引"),
     }
     pnp::println!("DIV {:04X}", measured_div());
-    pnp::println!("当前状态 {:04X}", reader.rng_state());
+    pnp::println!(color = SEED_COLOR, "当前状态 {:04X}", reader.rng_state());
     pnp::println!("推进 {}", rng_advance());
     pnp::println!("");
     pnp::println!("TID {}", reader.trainer_id());
 }
 
-pub fn draw_pkx(pkx: &Pk2) {
+pub fn draw_pkx(header: Header, slot: Option<usize>, pkx: &Pk2) {
     let species = if pkx.spec_index <= 251 {
         zh_names::species(u16::from(pkx.spec_index))
     } else {
         "未知"
     };
-    pnp::println!("宝可梦 {}", species);
+    header.pokemon(slot, species);
     pnp::println!(color = get_shiny_color(pkx.shiny), "异色 {}", yes_no(pkx.shiny));
     pnp::println!(
         "觉醒属性 {}  威力 {}",
@@ -77,7 +76,7 @@ pub fn draw_research(reader: &Gen2Reader, frame: usize) {
 
     draw_rng(reader);
     pnp::println!("");
-    pnp::println!("帧 {}", frame);
+    pnp::println!(color = SEED_COLOR, "帧 {}", frame);
     pnp::println!("按住 A {}", yes_no(pnp::is_pressing(Button::A)));
     pnp::println!("夏令时 {}", yes_no(reader.dst()));
     pnp::println!("{}", day);

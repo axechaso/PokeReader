@@ -3,7 +3,7 @@ use super::{
     rng::Gen6Rng,
 };
 use crate::{
-    draw::{yes_no, SEED_COLOR},
+    draw::{yes_no, Header, ACCENT, SEED_COLOR},
     pnp,
     utils::{format_egg_parent, is_daycare_masuda_method},
 };
@@ -19,10 +19,10 @@ pub fn draw_tinymt(reader: &Gen6Reader, rng: &Gen6Rng) {
     pnp::println!("TinyMT u32 Seed {:08X}", tinymt_seed);
     pnp::println!("TinyMT 推进数 {}", tinymt.advances());
     pnp::println!("");
-    pnp::println!("TinyMT 初始状态");
+    pnp::println!(color = ACCENT, "TinyMT 初始状态");
     pnp::println!("[3]{:08X} [2]{:08X}", tinymt_init_state[3], tinymt_init_state[2]);
     pnp::println!("[1]{:08X} [0]{:08X}", tinymt_init_state[1], tinymt_init_state[0]);
-    pnp::println!("TinyMT 当前状态");
+    pnp::println!(color = ACCENT, "TinyMT 当前状态");
     pnp::println!("[3]{:08X} [2]{:08X}", tinymt_state[3], tinymt_state[2]);
     pnp::println!("[1]{:08X} [0]{:08X}", tinymt_state[1], tinymt_state[0]);
 }
@@ -34,33 +34,36 @@ pub fn draw_mt(rng: &Gen6Rng) {
     pnp::println!("MT 推进数 {}", mt.advances());
 }
 
-pub fn draw_rng(reader: &Gen6Reader, rng: &Gen6Rng) {
-    draw_mt(rng);
+pub fn draw_rng(header: Header, reader: &Gen6Reader, rng: &Gen6Rng) {
     if let Some(frame) = crate::time_lock::last_y_confirm_frame() {
-        pnp::println!(color = SEED_COLOR, "seed确认帧 {}", frame);
+        header.value(format_args!("  seed确认帧 {frame}"));
+    } else {
+        header.title();
     }
+    draw_mt(rng);
     draw_tinymt(reader, rng);
     pnp::println!("Seed 哈希 {:08X}", rng.seed_hash());
     pnp::println!("存档参数 {:08X}", reader.seed_save_variable());
     pnp::println!("TSV {}  TRV {:X}", reader.tsv(), reader.trv());
 }
 
-pub fn draw_daycare(daycare: &Daycare) {
+pub fn draw_daycare(header: Header, daycare: &Daycare) {
     let is_masuda_method = is_daycare_masuda_method(&daycare.parent1, &daycare.parent2);
 
-    pnp::println!("有蛋 {}", yes_no(daycare.is_egg_ready));
+    header.value(format_args!("    有蛋 {}", yes_no(daycare.is_egg_ready)));
     pnp::println!("{}", format_egg_parent(1, &daycare.parent1));
     pnp::println!("{}", format_egg_parent(2, &daycare.parent2));
     pnp::println!("");
     pnp::println!("蛋 Seed [1] {:08X}", daycare.egg_seed[0]);
     pnp::println!("蛋 Seed [0] {:08X}", daycare.egg_seed[1]);
     pnp::println!("");
-    pnp::println!("异国 {}", yes_no(is_masuda_method));
+    let color = if is_masuda_method { crate::draw::GREEN } else { crate::draw::WHITE };
+    pnp::println!(color = color, "异国 {}", yes_no(is_masuda_method));
 }
 
-pub fn draw_radar(reader: &Gen6Reader, rng: &Gen6Rng) {
+pub fn draw_radar(header: Header, reader: &Gen6Reader, rng: &Gen6Rng) {
     let chain_count = reader.radar_chain();
-    pnp::println!("连锁次数 {}", chain_count);
+    header.value(format_args!("  连锁次数 {chain_count}"));
     pnp::println!("");
     draw_tinymt(reader, rng);
 }
@@ -73,8 +76,7 @@ pub fn draw_dex_nav(reader: &Gen6Reader, rng: &Gen6Rng) {
     pnp::println!("");
     draw_tinymt(reader, rng);
     pnp::println!("");
-    pnp::println!("步数 {}", step);
-    pnp::println!("连锁次数 {}", chain);
+    pnp::pair(&alloc::format!("步数 {step}"), SEED_COLOR, format_args!("   连锁次数 {chain}"), crate::draw::WHITE);
 }
 
 const MIRAGE_SPOT_NAMES: [&str; 34] = [
@@ -151,23 +153,23 @@ const MIRAGE_POKEMON: [&[&str]; 34] = [
     &["差不多娃娃", "小福蛋", "蔓藤怪"],
 ];
 
-pub fn draw_mirage_spot(reader: &Gen6Reader) {
+pub fn draw_mirage_spot(header: Header, reader: &Gen6Reader) {
     let id = reader.mirage_spot_id() as usize;
     let current_date = pnp::os_time().format("%Y-%m-%d");
     let last_save_date = reader.last_save_date().format("%Y-%m-%d");
     let mirage_spot_seed = reader.mirage_spot_seed();
     let Some(mirage_pokemon) = MIRAGE_POKEMON.get(id) else {
-        pnp::println!("幻之地点 未知 ({})", id);
+        header.value(format_args!("  未知 ({id})"));
         return;
     };
 
-    pnp::println!("幻之地点 {}", id);
+    header.value(format_args!("  {id}"));
     pnp::println!("地点 {}", MIRAGE_SPOT_NAMES[id]);
     for pokemon in mirage_pokemon.iter() {
         pnp::println!("- {}", pokemon);
     }
     pnp::println!("");
-    pnp::println!("Seed {:08X}", mirage_spot_seed);
+    pnp::println!(color = SEED_COLOR, "Seed {:08X}", mirage_spot_seed);
     pnp::println!("TID {}", reader.tid());
     pnp::println!("存档日期 {}", last_save_date);
     pnp::println!("当前日期 {}", current_date);

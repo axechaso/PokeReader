@@ -16,6 +16,12 @@ pub fn println_impl(text: &str, color: u32) {
     unsafe { bindings::host_print(text.as_ptr() as u32, text.len() as u32, color) }
 }
 
+/// Print both parts as one measured row. The host accepts UTF-8 byte offsets.
+pub fn pair(prefix: &str, left: u32, value: impl core::fmt::Display, right: u32) {
+    println_impl(&alloc::format!("{prefix}{value}"), left);
+    unsafe { bindings::host_color_suffix(prefix.len() as u32, right) }
+}
+
 /// Prints to the console screen.
 ///
 /// # Examples
