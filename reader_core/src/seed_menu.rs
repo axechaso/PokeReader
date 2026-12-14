@@ -65,6 +65,12 @@ pub struct Shortcuts(Option<Button>);
 
 impl Shortcuts {
     fn released(&mut self, locked: bool) -> Option<Button> {
+        // The pause loop has already excluded Y+Down. A skipped draw can
+        // deliver the next step or A without a separate release sample.
+        if pnp::g6_step_down() {
+            self.0 = None;
+            return (!locked).then_some(Button::Ddown);
+        }
         let pressed = [Button::X, Button::Y, Button::Ddown]
             .into_iter()
             .find(|&key| pnp::is_just_pressed(key));

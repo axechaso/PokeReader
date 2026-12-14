@@ -103,38 +103,38 @@ static void test_single_update_and_confirm_once_per_a_hold(void)
     assert(!update());
 }
 
-static void test_paused_up_and_a_also_reach_the_menu(void)
+static void test_paused_down_and_a_also_reach_the_menu(void)
 {
     init_pause_controls(pokemon_y);
     enable_y_logic_pause();
     completed = 393;
     INPUT(mode_chord);
     assert(!update());
-    INPUT(pause_chord, KEY_R, 0, KEY_DUP);
+    INPUT(pause_chord, KEY_R, 0, KEY_DUP, 0, mode_chord, KEY_DDOWN, 0, KEY_DDOWN);
     assert(!update() && completed == 395);
-    assert(menu_edge(KEY_DUP) == KEY_DUP);
-    assert(menu_edge(KEY_DUP) == 0);
+    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN && host_g6_step_down());
+    assert(menu_edge(KEY_DDOWN) == 0 && !host_g6_step_down());
 
-    // Only the logic loop sees the release. Holding Up must not auto-step.
-    INPUT(KEY_DUP, KEY_DUP, 0, KEY_DUP);
+    // Only the logic loop sees the release. Holding Down must not auto-step.
+    INPUT(KEY_DDOWN, KEY_DDOWN, 0, KEY_DDOWN);
     assert(!update() && completed == 396);
-    assert(menu_edge(KEY_DUP) == KEY_DUP);
-    assert(menu_edge(KEY_DUP) == 0);
+    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN && host_g6_step_down());
+    assert(menu_edge(KEY_DDOWN) == 0 && !host_g6_step_down());
 
-    // The game skips a draw between Up and A. Both edges must survive in order.
-    INPUT(KEY_DUP, 0, KEY_DUP);
+    // The game skips a draw between Down and A. Both edges must survive in order.
+    INPUT(KEY_DDOWN, 0, KEY_DDOWN);
     assert(!update() && completed == 397);
-    INPUT(KEY_DUP, 0, KEY_A);
+    INPUT(KEY_DDOWN, 0, KEY_A);
     assert(update() && completed == 398);
-    assert(menu_edge(0) == KEY_DUP);
-    assert(menu_edge(0) == KEY_A);
+    assert(menu_edge(0) == KEY_DDOWN && host_g6_step_down());
+    assert(menu_edge(0) == KEY_A && !host_g6_step_down());
     assert(menu_edge(0) == 0);
     INPUT(0);
     assert(!update());
     wait_if_paused();
 }
 
-static void test_mode_switch_hands_off_the_existing_pause(void)
+static void test_mode_switch_only_while_running(void)
 {
     init_pause_controls(pokemon_y);
     enable_y_logic_pause();
@@ -143,26 +143,26 @@ static void test_mode_switch_hands_off_the_existing_pause(void)
     previous_overlay_keys = 0;
     sample_pause_controls();
 
+    INPUT(mode_chord, 0, KEY_SELECT);
+    wait_if_paused();
+    assert(samples_left == 0 && host_g6_pause_mode() == 0);
     INPUT(mode_chord);
-    wait_if_paused();
-    assert(host_g6_pause_mode() == 1);
-
-    INPUT(mode_chord, mode_chord, 0, KEY_R);
-    assert(!update());
-    assert(completed == 1);
-
-    // Switching back to the default keys at an update boundary still waits.
-    INPUT(KEY_R, mode_chord, mode_chord, 0, KEY_SELECT);
-    assert(!update());
-    assert(completed == 2);
-    assert(host_g6_pause_mode() == 0);
-
-    INPUT(0, KEY_SELECT);
+    assert(!update() && host_g6_pause_mode() == 0);
+    INPUT(0, KEY_START);
     wait_if_paused();
     assert(samples_left == 0);
-    INPUT(KEY_START);
-    wait_if_paused();
-    assert(samples_left == 0);
+
+    INPUT(0);
+    assert(!update());
+    INPUT(mode_chord);
+    assert(!update() && host_g6_pause_mode() == 1);
+    INPUT(pause_chord, 0, mode_chord, 0, KEY_R);
+    assert(!update() && host_g6_pause_mode() == 1);
+    // Even at the next step boundary the mode remains locked.
+    INPUT(mode_chord, KEY_DDOWN, 0, KEY_L);
+    assert(!update() && host_g6_pause_mode() == 1);
+    INPUT(mode_chord);
+    assert(!update() && host_g6_pause_mode() == 0);
     wait_if_paused();
 }
 
@@ -181,11 +181,11 @@ static void test_other_titles_still_step_at_the_bottom_screen(void)
     INPUT(pause_chord, KEY_R, 0, KEY_R);
     wait_if_paused();
     assert(samples_left == 0);
-    INPUT(KEY_R, 0, KEY_DUP);
+    INPUT(KEY_R, 0, mode_chord, 0, KEY_DUP, 0, KEY_DDOWN);
     wait_if_paused();
     assert(samples_left == 0);
-    assert(menu_edge(KEY_DUP) == KEY_DUP);
-    INPUT(KEY_DUP, 0, KEY_A);
+    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN);
+    INPUT(KEY_DDOWN, 0, KEY_A);
     wait_if_paused();
     assert(samples_left == 0);
     assert(menu_edge(KEY_A) == KEY_A);
@@ -289,8 +289,8 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
-    test_paused_up_and_a_also_reach_the_menu();
-    test_mode_switch_hands_off_the_existing_pause();
+    test_paused_down_and_a_also_reach_the_menu();
+    test_mode_switch_only_while_running();
     test_other_titles_still_step_at_the_bottom_screen();
     test_seed_frame_refresh_validates_the_retained_draw();
 }

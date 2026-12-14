@@ -47,6 +47,9 @@ struct SeedProfile {
     after_boot_seed: CallSite,
     after_save_seed: CallSite,
     mt_init: u32,
+    tinymt_boot: CallSite,
+    tinymt_source: CallSite,
+    tinymt_time: CallSite,
     tinymt_call: CallSite,
     tinymt_state: u32,
     signature: &'static [(u32, u32)],
@@ -62,6 +65,9 @@ const XY: SeedProfile = SeedProfile {
     after_boot_seed: CallSite::new(0x1083e8, 0xeb006a1c),
     after_save_seed: CallSite::new(0x1d4090, 0xeb081119),
     mt_init: 0x1254f8,
+    tinymt_boot: CallSite::new(0x1083a4, 0xeb00592f),
+    tinymt_source: CallSite::new(0x11e870, 0xeb000005),
+    tinymt_time: CallSite::new(0x11e898, 0xeb00a1b6),
     tinymt_call: CallSite::new(0x11e880, 0xeb001b33),
     tinymt_state: 0x08c52808,
     signature: &[
@@ -89,6 +95,9 @@ const OMEGA_RUBY: SeedProfile = SeedProfile {
     after_boot_seed: CallSite::new(0x108464, 0xeb006c4f),
     after_save_seed: CallSite::new(0x1e7914, 0xeb09d2b2),
     mt_init: 0x125ec8,
+    tinymt_boot: CallSite::new(0x108420, 0xeb0027af),
+    tinymt_source: CallSite::new(0x1122ec, 0xeb00329b),
+    tinymt_time: CallSite::new(0x11ed6c, 0xeb009d9a),
     tinymt_call: CallSite::new(0x1122fc, 0xebfff655),
     tinymt_state: 0x08c59e04,
     signature: &[
@@ -116,6 +125,7 @@ struct Route {
 }
 
 struct SeedRoutes {
+    tinymt_clock: bool,
     before_update: Route,
     os_time: Route,
     after_boot_seed: Route,
@@ -172,6 +182,16 @@ impl SeedProfile {
             .all(|(offset, word)| matches_word(self.mt_init + 4 * offset as u32, word))
     }
 
+    fn tinymt_clock_matches(&self) -> bool {
+        self.tinymt_boot.matches()
+            && self.tinymt_source.matches()
+            && self.tinymt_time.matches()
+            && matches_word(self.tinymt_source.address - 8, 0xe92d4070) // push {r4-r6,lr}
+            && matches_word(self.tinymt_source.address - 4, 0xe1a04000) // mov r4,r0
+            && matches_word(self.tinymt_time.address - 12, 0xe92d4030) // push {r4,r5,lr}
+            && matches_word(self.tinymt_time.address - 8, 0xe24dd01c) // sub sp,sp,#28
+    }
+
     fn seed_matches(&self) -> bool {
         [
             self.before_update,
@@ -224,6 +244,7 @@ pub fn init(title: LoadedTitle) {
 
     let tinymt = tinymt.install(trampoline);
     let seed = seed_supported.then(|| SeedRoutes {
+        tinymt_clock: profile.tinymt_clock_matches(),
         before_update: profile.before_update.install(trampoline),
         os_time: profile.os_time.install(trampoline),
         after_boot_seed: profile.after_boot_seed.install(trampoline),
@@ -278,7 +299,20 @@ unsafe fn is_boot_seed_call(profile: &SeedProfile, stack_pointer: *const u32) ->
     }
 }
 
-fn override_os_time(profile: &SeedProfile, regs: &mut [u32], stack_pointer: *mut u32) -> bool {
+unsafe fn is_tinymt_boot_call(profile: &SeedProfile, sp: *const u32) -> bool {
+    // Check each return address before inspecting the next frame. The wrapper,
+    // time helper and initializer use 32, 40 and 16 bytes respectively. The
+    // helper saves the initializer's r4 (destination table) at SP+32+28.
+    sp.add(7).read() == profile.tinymt_time.link()
+        && sp.add(17).read() == profile.tinymt_source.link()
+        && sp.add(15).read() == profile.tinymt_state
+        && sp.add(21).read() == profile.tinymt_boot.link()
+}
+
+fn override_os_time(profile: &SeedProfile, regs: &mut [u32], stack_pointer: *const u32, tinymt_clock: bool) -> bool {
+    if tinymt_clock && unsafe { is_tinymt_boot_call(profile, stack_pointer) } {
+        return crate::time_lock::override_y_tinymt_time_call(regs);
+    }
     let Some(is_boot) = (unsafe { is_boot_seed_call(profile, stack_pointer) }) else {
         return false;
     };
@@ -320,7 +354,7 @@ unsafe extern "C" fn dispatch(stack_pointer: *mut u32) {
                 complete_mt_init(false);
                 resume = seed.after_save_seed.original;
             } else if link == seed.os_time.link
-                && !override_os_time(routes.profile, regs, stack_pointer.add(15))
+                && !override_os_time(routes.profile, regs, stack_pointer.add(15), seed.tinymt_clock)
             {
                 resume = seed.os_time.original;
             }
@@ -341,6 +375,24 @@ mod tests {
         for (boot, expected) in [(true, true), (false, false), (false, false), (true, true)] {
             complete_mt_init(boot);
             assert_eq!(SHOW_MAIN_TIMER.load(Ordering::Acquire), expected);
+        }
+    }
+
+    #[test]
+    fn tinymt_clock_only_matches_the_global_boot_initializer() {
+        for profile in [&XY, &OMEGA_RUBY, &ALPHA_SAPPHIRE] {
+            let mut stack = [0; 22];
+            stack[7] = profile.tinymt_time.link();
+            stack[15] = profile.tinymt_state;
+            stack[17] = profile.tinymt_source.link();
+            stack[21] = profile.tinymt_boot.link();
+            assert!(unsafe { is_tinymt_boot_call(profile, stack.as_ptr()) });
+            assert_eq!(unsafe { is_boot_seed_call(profile, stack.as_ptr()) }, None);
+            for index in [7, 15, 17, 21] {
+                let mut other = stack;
+                other[index] ^= 4;
+                assert!(!unsafe { is_tinymt_boot_call(profile, other.as_ptr()) });
+            }
         }
     }
 

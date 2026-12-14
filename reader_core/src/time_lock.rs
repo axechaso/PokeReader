@@ -277,22 +277,31 @@ pub fn load_gen6_seed_preset_on_frame() {
     }
 }
 
-pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
-    // A cold boot may precede the first safe SD read. Still reset the frame origin.
-    let frame = Y_FRAMES.take_seed_frame(is_boot);
+fn write_y_seed_time(regs: &mut [u32], frame: u32) -> Option<i64> {
     if !PLATFORM_READY.load(Ordering::Acquire) {
-        return false;
+        return None;
     }
-    let time = {
+    let (game_ms, os_ms) = {
         let _guard = Guard::lock();
-        unsafe { Y_SEED_CLOCK.seed_time(frame) }
-    };
-    let Some((game_ms, os_ms)) = time else {
-        return false;
+        unsafe { Y_SEED_CLOCK.seed_time(frame)? }
     };
     // The game's CFG calendar correction follows this native r0:r1 return.
     regs[0] = os_ms as u32;
     regs[1] = (os_ms >> 32) as u32;
+    Some(game_ms)
+}
+
+pub fn override_y_tinymt_time_call(regs: &mut [u32]) -> bool {
+    // TinyMT starts before MT. Do not consume a confirmation or reset the MT timer.
+    write_y_seed_time(regs, 0).is_some()
+}
+
+pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
+    // A cold boot may precede the first safe SD read. Still reset the frame origin.
+    let frame = Y_FRAMES.take_seed_frame(is_boot);
+    let Some(game_ms) = write_y_seed_time(regs, frame) else {
+        return false;
+    };
     if !is_boot {
         Y_FRAMES.last_confirm.store(frame, Ordering::Relaxed);
     }

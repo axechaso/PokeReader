@@ -306,18 +306,18 @@ pub fn draw_controls_help() {
     let mode = pnp::g6_pause_mode();
     if mode == Some(true) {
         pnp::println!("L+R 暂停");
-        pnp::println!("L/A 恢复  R/↑ 单步");
+        pnp::println!("L/A 恢复  R/↓ 单步");
         if crate::gen6::seed_hook_installed() {
             pnp::println!("A+L 确认并恢复");
             pnp::println!("A+R 确认并单步");
         }
-        pnp::println!("Y+↓ 切换为 START/SELECT");
+        pnp::println!("运行时 Y+↓ 切换为 START/SELECT");
     } else {
         pnp::println!("START+SELECT 暂停");
         pnp::println!("START/A 恢复");
         pnp::println!("SELECT 单步");
         if mode == Some(false) {
-            pnp::println!("Y+↓ 切换为 L/R");
+            pnp::println!("运行时 Y+↓ 切换为 L/R");
         }
     }
 }

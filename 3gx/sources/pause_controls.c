@@ -15,7 +15,7 @@ enum { MENU_PRESS_CAPACITY = 8 };
 static u32 menu_presses[MENU_PRESS_CAPACITY];
 static atomic_uint menu_read, menu_write;
 static bool y_logic_enabled;
-static atomic_uint y_mode_chord_down;
+static bool menu_step_down;
 static atomic_uint y_waiting;
 static u32 y_previous_held;
 static bool y_confirmation_used;
@@ -39,7 +39,7 @@ void init_pause_controls(u64 title_id)
     atomic_store(&menu_read, 0);
     atomic_store(&menu_write, 0);
     y_logic_enabled = false;
-    atomic_store(&y_mode_chord_down, false);
+    menu_step_down = false;
     atomic_store(&y_waiting, false);
     y_previous_held = 0;
     y_confirmation_used = false;
@@ -51,6 +51,7 @@ bool y_logic_shoulder_mode(void) { return y_logic_enabled && atomic_load(&should
 
 // Queried by the overlay after the top-screen input sample.
 int host_g6_pause_mode(void) { return family == GEN6 ? (int)atomic_load(&shoulders) : -1; }
+bool host_g6_step_down(void) { return menu_step_down; }
 
 static bool chord_pressed(u32 held, u32 pressed, u32 chord)
 {
@@ -59,16 +60,8 @@ static bool chord_pressed(u32 held, u32 pressed, u32 chord)
 
 static bool switch_pause_mode(u32 held, u32 pressed)
 {
-    if (family != GEN6 || !chord_pressed(held, pressed, KEY_DDOWN | KEY_Y))
+    if (family != GEN6 || atomic_load(&paused) || !chord_pressed(held, pressed, KEY_DDOWN | KEY_Y))
         return false;
-    atomic_fetch_xor(&shoulders, 1);
-    return true;
-}
-
-static bool switch_y_pause_mode(u32 held)
-{
-    const bool chord_down = held == (KEY_DDOWN | KEY_Y);
-    if (atomic_exchange(&y_mode_chord_down, chord_down) || !chord_down) return false;
     atomic_fetch_xor(&shoulders, 1);
     return true;
 }
@@ -82,13 +75,13 @@ static enum PauseAction pause_action(u32 held, u32 pressed, bool shoulder_mode)
         if (lr == KEY_L && (pressed & KEY_L)) return RESUME;
         // The pause loop can see both release and re-press between overlay
         // samples. Pass the same single-key edge to the next menu update.
-        if ((held == KEY_DUP || held == KEY_A) && (pressed & held)) {
+        if ((held == KEY_DDOWN || held == KEY_A) && (pressed & held)) {
             const unsigned write = atomic_load(&menu_write);
             if (write - atomic_load(&menu_read) < MENU_PRESS_CAPACITY) {
                 menu_presses[write % MENU_PRESS_CAPACITY] = held;
                 atomic_store(&menu_write, write + 1);
             }
-            return held == KEY_DUP ? STEP : RESUME;
+            return held == KEY_DDOWN ? STEP : RESUME;
         }
     } else {
         if (pressed & (KEY_SELECT | KEY_L)) return STEP;
@@ -99,16 +92,19 @@ static enum PauseAction pause_action(u32 held, u32 pressed, bool shoulder_mode)
 
 void sample_pause_controls(void)
 {
+    menu_step_down = false;
     if (family == GEN6) {
         const bool waiting = atomic_load(&y_waiting);
         const unsigned read = atomic_load(&menu_read);
         if (read != atomic_load(&menu_write)) {
-            set_menu_press(menu_presses[read % MENU_PRESS_CAPACITY]);
+            const u32 key = menu_presses[read % MENU_PRESS_CAPACITY];
+            menu_step_down = key == KEY_DDOWN;
+            set_menu_press(key);
             atomic_store(&menu_read, read + 1);
             return;
         }
         // A concurrent render must not act on the same key before the loop.
-        if (waiting && y_logic_shoulder_mode() && (get_current_keys() == KEY_DUP || get_current_keys() == KEY_A))
+        if (waiting && y_logic_shoulder_mode() && (get_current_keys() == KEY_DDOWN || get_current_keys() == KEY_A))
             set_menu_press(0);
     }
     if (y_logic_shoulder_mode()) return;
@@ -128,13 +124,6 @@ void wait_if_paused(void)
         scan_input();
         u32 held = get_current_keys();
         u32 pressed = held & ~get_previous_keys();
-        if (y_logic_enabled) {
-            // Keep the pause requested. The next update is held at its entry point.
-            if (switch_y_pause_mode(held) || y_logic_shoulder_mode() || atomic_load(&y_waiting)) return;
-        } else if (switch_pause_mode(held, pressed)) {
-            svcSleepThread(family == GEN6 ? 8000000 : 50000000);
-            continue;
-        }
 
         enum PauseAction action = pause_action(held, pressed, atomic_load(&shoulders));
         if (action != WAIT) {
@@ -163,7 +152,7 @@ bool y_before_update(u32 frame)
 
     u32 pressed;
     u32 held = sample_y_input(&pressed);
-    if (switch_y_pause_mode(held)) y_seed_frame_discard();
+    if (switch_pause_mode(held, pressed)) y_seed_frame_discard();
 
     if (y_logic_shoulder_mode() && chord_pressed(held, pressed, KEY_L | KEY_R))
         atomic_store(&paused, true);
@@ -176,10 +165,9 @@ bool y_before_update(u32 frame)
     atomic_store(&y_waiting, true);
     y_seed_frame_refresh(frame);
     for (;;) {
-        const bool shoulder_mode = y_logic_shoulder_mode();
-        const enum PauseAction action = pause_action(held, pressed, shoulder_mode);
+        const enum PauseAction action = pause_action(held, pressed, true);
         if (action != WAIT) {
-            const bool confirmation = shoulder_mode && (held & KEY_A) && !y_confirmation_used;
+            const bool confirmation = (held & KEY_A) && !y_confirmation_used;
             if (confirmation) y_confirmation_used = true;
             if (action == RESUME) {
                 atomic_store(&paused, false);
@@ -190,7 +178,5 @@ bool y_before_update(u32 frame)
         }
         svcSleepThread(8000000);
         held = sample_y_input(&pressed);
-        // Stay at this update boundary when switching to the default keys.
-        if (switch_y_pause_mode(held)) y_seed_frame_discard();
     }
 }

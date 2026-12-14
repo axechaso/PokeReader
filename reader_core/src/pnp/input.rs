@@ -77,6 +77,11 @@ pub fn is_pressing(io_bits: impl Into<u32>) -> bool {
     (current_keys & io_bits.into()) != 0
 }
 
+/// This sample replays a single Down press already consumed by the G6 pause loop.
+pub(crate) fn g6_step_down() -> bool {
+    unsafe { bindings::host_g6_step_down() }
+}
+
 /// Returns the G6 pause-key mode, or `None` for other titles.
 pub fn g6_pause_mode() -> Option<bool> {
     let mode = unsafe { bindings::host_g6_pause_mode() };
