@@ -16,7 +16,7 @@ This information can be used to RNG shiny and high IV Pokemon, similar to lua sc
 
 Open **Seed RNG** to set the launch time for the current game. Press **A** to edit. **L/R** select the field, **Up/Down** add or subtract one, and **X/Y** subtract or add ten. **A** saves and locks the time. **B** cancels the edit on this page. **Left** discards the draft and returns to the main menu. Press **X** outside the editor to unlock.
 
-In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), waiting at the title screen advances the seed clock. Returning to the title with **B** continues the count. Press **Y+Down** to switch between **Start+Select** and **L+R** for pause. The **RNG** page shows the seed hash and save variable used with TinyFinder.
+In Pokémon X/Y (remaster 5) and Omega Ruby/Alpha Sapphire (remaster 7), waiting at the title screen advances the seed clock. Returning to the title with **B** continues the count. On New 3DS and New 2DS XL, press **Y+Down** while running to switch between **Start+Select** and **ZL+ZR** for pause. The **RNG** page shows the seed hash and save variable used with TinyFinder.
 
 On Gen 7 remaster 2, press **Y** on a native launch to save its Tick and Offset. Copy the pair to 3DSTimeFinder, enter the launch time it finds on the same page, save and soft reset. The Offset is in milliseconds. [Gen 7 Time Finder guide](docs/gen7-timefinder.zh-CN.md)
 
@@ -30,7 +30,7 @@ See the [Chinese development guide](docs/time-lock-development.zh-CN.md) for ins
 - Start + Select: Pause game and enable manual frame advancing
 - Select: Advance one frame while paused
 - Start or A: Unpause game
-- G6 only: press Y + Down to switch pause controls. In shoulder mode, L + R pauses, R advances one frame, and L resumes.
+- In G6 shoulder mode, ZL + ZR pauses, ZR advances one frame, and ZL or A resumes. If the extra buttons are unavailable, Start + Select stays active.
 - SOS Menu Commands:
     - X + Right (D-Pad): Set SOS Caller slot to current Ally slot
     - X + Up/Down: Manually increment/decrement Caller slot

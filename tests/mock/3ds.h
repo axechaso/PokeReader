@@ -24,9 +24,23 @@ enum {
     KEY_R = 1 << 8,
     KEY_L = 1 << 9,
     KEY_Y = 1 << 11,
+    KEY_ZL = 1 << 14,
+    KEY_ZR = 1 << 15,
     MEMPERM_READ = 1,
     MEMPERM_WRITE = 2,
+    MEMPERM_DONTCARE = 0x10000000,
 };
+#define OS_MAP_AREA_BEGIN 0x10000000u
+#define OS_MAP_AREA_END 0x14000000u
+Handle *srvGetSessionHandle(void);
+Result svcGetSystemInfo(s64 *, u32, s32);
+Result IRRST_GetHandles(Handle *, Handle *);
+Result IRRST_Initialize(u32, u8);
+void mappableInit(u32, u32);
+void *mappableAlloc(size_t);
+void mappableFree(void *);
+Result svcMapMemoryBlock(Handle, u32, u32, u32);
+Result svcUnmapMemoryBlock(Handle, u32);
 #define CUR_PROCESS_HANDLE 0xffff8001u
 #define U64_MAX UINT64_MAX
 #define R_FAILED(r) ((r) < 0)

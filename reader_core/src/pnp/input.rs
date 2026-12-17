@@ -77,9 +77,9 @@ pub fn is_pressing(io_bits: impl Into<u32>) -> bool {
     (current_keys & io_bits.into()) != 0
 }
 
-/// This sample replays a single Down press already consumed by the G6 pause loop.
-pub(crate) fn g6_step_down() -> bool {
-    unsafe { bindings::host_g6_step_down() }
+/// The last attempt to enable the New 3DS buttons failed.
+pub(crate) fn g6_z_unavailable() -> bool {
+    unsafe { bindings::host_g6_z_unavailable() }
 }
 
 /// Returns the G6 pause-key mode, or `None` for other titles.

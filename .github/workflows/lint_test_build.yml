@@ -28,6 +28,8 @@ jobs:
         run: |
           cc -std=c11 -Wall -Wextra -Werror -Itests/mock -I3gx/includes tests/test_pause_controls.c 3gx/sources/pause_controls.c 3gx/sources/y_seed_frame.c -o /tmp/test-pause-controls
           /tmp/test-pause-controls
+          cc -std=c11 -Wall -Wextra -Werror -Itests/mock -I3gx/includes tests/test_z_buttons.c 3gx/sources/hid.c 3gx/sources/z_buttons.c -o /tmp/test-z-buttons
+          /tmp/test-z-buttons
 
   lint-test-build:
     name: Lint, test, and build

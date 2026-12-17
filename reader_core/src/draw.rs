@@ -296,7 +296,7 @@ pub fn draw_pkx(header: Header, pkx: &impl Pkx, pkx_type: PkxType, slot: Option<
 }
 
 pub fn g6_pause_keys() -> &'static str {
-    if pnp::g6_pause_mode() == Some(true) { "L+R" } else { "START+SELECT" }
+    if pnp::g6_pause_mode() == Some(true) { "ZL+ZR" } else { "START+SELECT" }
 }
 
 pub fn draw_controls_help() {
@@ -305,11 +305,11 @@ pub fn draw_controls_help() {
     pnp::println!("X+Y 锁定/解锁菜单");
     let mode = pnp::g6_pause_mode();
     if mode == Some(true) {
-        pnp::println!("L+R 暂停");
-        pnp::println!("L/A 恢复  R/↓ 单步");
+        pnp::println!("ZL+ZR 暂停");
+        pnp::println!("ZL/A 恢复  ZR 单步");
         if crate::gen6::seed_hook_installed() {
-            pnp::println!("A+L 确认并恢复");
-            pnp::println!("A+R 确认并单步");
+            pnp::println!("A+ZL 确认并恢复");
+            pnp::println!("A+ZR 确认并单步");
         }
         pnp::println!("运行时 Y+↓ 切换为 START/SELECT");
     } else {
@@ -317,7 +317,10 @@ pub fn draw_controls_help() {
         pnp::println!("START/A 恢复");
         pnp::println!("SELECT 单步");
         if mode == Some(false) {
-            pnp::println!("运行时 Y+↓ 切换为 L/R");
+            pnp::println!("运行时 Y+↓ 切换为 ZL+ZR");
+            if pnp::g6_z_unavailable() {
+                pnp::println!(color = RED, "ZL+ZR 不可用");
+            }
         }
     }
 }

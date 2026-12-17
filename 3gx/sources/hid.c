@@ -1,4 +1,4 @@
-#include <3ds.h>
+#include "hid.h"
 
 vu32 *g_key_addr = 0;
 u32 g_current_keys = 0;
@@ -14,7 +14,7 @@ void scan_input()
   if (g_key_addr != 0)
   {
     g_previous_keys = g_current_keys;
-    g_current_keys = *g_key_addr;
+    g_current_keys = get_live_keys();
   }
 }
 
@@ -37,5 +37,5 @@ u32 get_previous_keys()
 
 u32 get_live_keys(void)
 {
-  return g_key_addr ? *g_key_addr : 0;
+  return g_key_addr ? (*g_key_addr | read_z_buttons()) : 0;
 }

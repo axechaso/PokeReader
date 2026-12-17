@@ -9,11 +9,18 @@
 static const u64 pokemon_y = 0x0004000000055E00ULL;
 static const u64 pokemon_x = 0x0004000000055D00ULL;
 static const u32 mode_chord = KEY_DDOWN | KEY_Y;
-static const u32 pause_chord = KEY_L | KEY_R;
+static const u32 pause_chord = KEY_ZL | KEY_ZR;
 static const u32 *samples;
 static size_t samples_left;
 static u32 overlay_keys, previous_overlay_keys;
 static u32 completed;
+static bool z_available = true;
+static unsigned z_requests;
+bool enable_z_buttons(void)
+{
+    ++z_requests;
+    return z_available;
+}
 
 static void script_input(const u32 *new_samples, size_t count)
 {
@@ -77,57 +84,51 @@ static void test_single_update_and_confirm_once_per_a_hold(void)
     assert(!update());
     assert(host_g6_pause_mode() == 1);
 
-    // Holding L+R or releasing L while holding R must leave the game paused.
-    INPUT(pause_chord, pause_chord, KEY_R, 0, KEY_A | KEY_R);
+    // Holding ZL+ZR or releasing ZL while holding ZR must leave the game paused.
+    INPUT(pause_chord, pause_chord, KEY_ZR, 0, KEY_A | KEY_ZR);
     assert(update());
     assert(completed == 394);
     wait_if_paused(); // No lower-screen wait may swallow the step.
 
-    // The next gameplay callback must wait for a fresh R transition.
-    INPUT(KEY_A | KEY_R, KEY_A | KEY_R, KEY_A, KEY_A | KEY_R);
+    // The next gameplay callback must wait for a fresh ZR transition.
+    INPUT(KEY_A | KEY_ZR, KEY_A | KEY_ZR, KEY_A, KEY_A | KEY_ZR);
     assert(!update());
     assert(completed == 395);
     wait_if_paused();
 
-    // An L press can resume, but the same A hold has already confirmed.
-    INPUT(KEY_A | KEY_R, KEY_A | KEY_R, KEY_A, KEY_A | KEY_L);
+    // A ZL press can resume, but the same A hold has already confirmed.
+    INPUT(KEY_A | KEY_ZR, KEY_A | KEY_ZR, KEY_A, KEY_A | KEY_ZL);
     assert(!update());
     assert(completed == 396);
-    INPUT(KEY_A | KEY_L);
+    INPUT(KEY_A | KEY_ZL);
     assert(!update());
 
-    // With a fresh A hold, pressing L while paused signals confirmation.
-    INPUT(pause_chord, 0, KEY_A | KEY_L);
+    // With a fresh A hold, pressing ZL while paused signals confirmation.
+    INPUT(pause_chord, 0, KEY_A | KEY_ZL);
     assert(update());
-    INPUT(KEY_A | KEY_L);
+    INPUT(KEY_A | KEY_ZL);
     assert(!update());
 }
 
-static void test_paused_down_and_a_also_reach_the_menu(void)
+static void test_zr_steps_and_only_a_replays_to_the_menu(void)
 {
     init_pause_controls(pokemon_y);
     enable_y_logic_pause();
     completed = 393;
     INPUT(mode_chord);
     assert(!update());
-    INPUT(pause_chord, KEY_R, 0, KEY_DUP, 0, mode_chord, KEY_DDOWN, 0, KEY_DDOWN);
-    assert(!update() && completed == 395);
-    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN && host_g6_step_down());
-    assert(menu_edge(KEY_DDOWN) == 0 && !host_g6_step_down());
-
-    // Only the logic loop sees the release. Holding Down must not auto-step.
-    INPUT(KEY_DDOWN, KEY_DDOWN, 0, KEY_DDOWN);
+    // The old chord, arrows and individual L/R presses must leave the bag alone.
+    INPUT(KEY_L | KEY_R);
+    assert(!update());
+    INPUT(pause_chord, KEY_ZR, 0, KEY_DUP, 0, mode_chord, KEY_DDOWN, 0,
+          KEY_DDOWN, 0, KEY_R, 0, KEY_L, 0, KEY_ZR);
     assert(!update() && completed == 396);
-    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN && host_g6_step_down());
-    assert(menu_edge(KEY_DDOWN) == 0 && !host_g6_step_down());
-
-    // The game skips a draw between Down and A. Both edges must survive in order.
-    INPUT(KEY_DDOWN, 0, KEY_DDOWN);
+    assert(menu_edge(0) == 0);
+    INPUT(KEY_ZR, KEY_ZR, 0, KEY_ZR);
     assert(!update() && completed == 397);
-    INPUT(KEY_DDOWN, 0, KEY_A);
+    INPUT(KEY_ZR, 0, KEY_A);
     assert(update() && completed == 398);
-    assert(menu_edge(0) == KEY_DDOWN && host_g6_step_down());
-    assert(menu_edge(0) == KEY_A && !host_g6_step_down());
+    assert(menu_edge(0) == KEY_A);
     assert(menu_edge(0) == 0);
     INPUT(0);
     assert(!update());
@@ -156,10 +157,10 @@ static void test_mode_switch_only_while_running(void)
     assert(!update());
     INPUT(mode_chord);
     assert(!update() && host_g6_pause_mode() == 1);
-    INPUT(pause_chord, 0, mode_chord, 0, KEY_R);
+    INPUT(pause_chord, 0, mode_chord, 0, KEY_ZR);
     assert(!update() && host_g6_pause_mode() == 1);
     // Even at the next step boundary the mode remains locked.
-    INPUT(mode_chord, KEY_DDOWN, 0, KEY_L);
+    INPUT(mode_chord, KEY_DDOWN, 0, KEY_ZL);
     assert(!update() && host_g6_pause_mode() == 1);
     INPUT(mode_chord);
     assert(!update() && host_g6_pause_mode() == 0);
@@ -178,13 +179,13 @@ static void test_other_titles_still_step_at_the_bottom_screen(void)
     overlay_keys = pause_chord;
     previous_overlay_keys = 0;
     sample_pause_controls();
-    INPUT(pause_chord, KEY_R, 0, KEY_R);
+    INPUT(pause_chord, KEY_ZR, 0, KEY_ZR);
     wait_if_paused();
     assert(samples_left == 0);
-    INPUT(KEY_R, 0, mode_chord, 0, KEY_DUP, 0, KEY_DDOWN);
+    INPUT(KEY_ZR, 0, mode_chord, 0, KEY_DUP, 0, KEY_DDOWN, 0, KEY_ZR);
     wait_if_paused();
     assert(samples_left == 0);
-    assert(menu_edge(KEY_DDOWN) == KEY_DDOWN);
+    assert(menu_edge(0) == 0);
     INPUT(KEY_DDOWN, 0, KEY_A);
     wait_if_paused();
     assert(samples_left == 0);
@@ -193,10 +194,41 @@ static void test_other_titles_still_step_at_the_bottom_screen(void)
     wait_if_paused();
 
     assert(menu_edge(pause_chord) == pause_chord);
-    INPUT(pause_chord, 0, KEY_L);
+    INPUT(pause_chord, 0, KEY_ZL);
     wait_if_paused();
     assert(samples_left == 0);
     wait_if_paused();
+}
+
+static void test_unavailable_buttons_and_non_g6(void)
+{
+    init_pause_controls(pokemon_x);
+    enable_y_logic_pause();
+    z_available = false;
+    unsigned before = z_requests;
+    INPUT(mode_chord);
+    assert(!update() && host_g6_pause_mode() == 0 && host_g6_z_unavailable());
+    INPUT(mode_chord);
+    assert(!update() && z_requests == before + 1);
+    assert(menu_edge(0) == 0);
+    menu_edge(KEY_START | KEY_SELECT);
+    INPUT(0, KEY_SELECT);
+    wait_if_paused();
+    INPUT(0, KEY_A);
+    wait_if_paused();
+    assert(samples_left == 0);
+    z_available = true;
+    INPUT(0);
+    assert(!update());
+    INPUT(mode_chord);
+    assert(!update() && host_g6_pause_mode() == 1 && !host_g6_z_unavailable());
+    assert(z_requests == before + 2);
+    init_pause_controls(0x00040000001B5000ULL);
+    menu_edge(0);
+    menu_edge(mode_chord);
+    menu_edge(pause_chord);
+    wait_if_paused();
+    assert(z_requests == before + 2 && host_g6_pause_mode() == -1);
 }
 
 static const u32 fb = 0x18100000;
@@ -289,8 +321,9 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
-    test_paused_down_and_a_also_reach_the_menu();
+    test_zr_steps_and_only_a_replays_to_the_menu();
     test_mode_switch_only_while_running();
     test_other_titles_still_step_at_the_bottom_screen();
+    test_unavailable_buttons_and_non_g6();
     test_seed_frame_refresh_validates_the_retained_draw();
 }

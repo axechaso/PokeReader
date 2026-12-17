@@ -9,7 +9,7 @@ extern "C" {
     pub fn host_get_game_title_id() -> u64;
     pub fn host_game_start_ms() -> u64;
     pub fn host_g6_pause_mode() -> i32;
-    pub fn host_g6_step_down() -> bool;
+    pub fn host_g6_z_unavailable() -> bool;
     pub fn get_current_keys() -> u32;
     pub fn get_remaster_version() -> u16;
     pub fn osGetTime() -> u64;
@@ -51,7 +51,7 @@ pub mod test_stubs {
         -1
     }
     #[no_mangle]
-    pub extern "C" fn host_g6_step_down() -> bool {
+    pub extern "C" fn host_g6_z_unavailable() -> bool {
         false
     }
     #[no_mangle]

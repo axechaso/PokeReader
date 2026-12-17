@@ -65,12 +65,6 @@ pub struct Shortcuts(Option<Button>);
 
 impl Shortcuts {
     fn released(&mut self, locked: bool) -> Option<Button> {
-        // The pause loop has already excluded Y+Down. A skipped draw can
-        // deliver the next step or A without a separate release sample.
-        if pnp::g6_step_down() {
-            self.0 = None;
-            return (!locked).then_some(Button::Ddown);
-        }
         let pressed = [Button::X, Button::Y, Button::Ddown]
             .into_iter()
             .find(|&key| pnp::is_just_pressed(key));
@@ -190,6 +184,9 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         }
         if matches!(game, Game::Gen6 { .. }) {
             pnp::println!(color = HINT, "Y+↓ 切换暂停键 {}", g6_pause_keys());
+            if pnp::g6_z_unavailable() {
+                pnp::println!(color = RED, "ZL+ZR 不可用");
+            }
         }
     }
     if !view.message.is_empty() {

@@ -4,4 +4,4 @@
 void initialize();
 void run_frame();
 int host_g6_pause_mode(void);
-bool host_g6_step_down(void);
+bool host_g6_z_unavailable(void);

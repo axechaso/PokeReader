@@ -197,7 +197,7 @@ impl YFrames {
     fn advance(&self, confirm: bool) {
         let frame = self.current.fetch_add(1, Ordering::Relaxed);
         if confirm {
-            // Only an explicit paused A+R or A+L selects an input frame.
+            // A paused A press can confirm on resume or with a ZR step.
             self.selected.store(frame, Ordering::Release);
         }
     }
