@@ -232,6 +232,8 @@ static void test_unavailable_buttons_and_non_g6(void)
 }
 
 static const u32 fb = 0x18100000;
+static const u32 fb2 = 0x18200000;
+static u32 active_fb;
 static u32 current_thread;
 static u32 tls_commands[2];
 static u32 framebuffer_permissions;
@@ -245,15 +247,17 @@ u32 *getThreadCommandBuffer(void) { return &tls_commands[current_thread]; }
 Result svcQueryMemory(MemInfo *mem, PageInfo *page, u32 start)
 {
     (void)page;
-    assert(start == fb + 720 * 56 + 3 * (240 - 35));
-    *mem = (MemInfo){fb, framebuffer_size, framebuffer_permissions};
+    const u32 offset = 720 * 56 + 3 * (240 - 35);
+    assert(start == fb + offset || start == fb2 + offset);
+    active_fb = start - offset;
+    *mem = (MemInfo){active_fb, framebuffer_size, framebuffer_permissions};
     queried = start;
     return 0;
 }
 
 void ovDrawRect(u32 addr, u32 stride, u32 format, int y, int x, int h, int width, u32 r, u32 g, u32 b)
 {
-    assert(addr == fb && stride == 720 && format == 1);
+    assert(addr == active_fb && stride == 720 && format == 1);
     assert(x == 56 && y == 28 && h == 8 && width <= 80 && r == 0 && g == 0 && b == 0);
     last_width = (unsigned)width;
     ++clears;
@@ -261,7 +265,7 @@ void ovDrawRect(u32 addr, u32 stride, u32 format, int y, int x, int h, int width
 
 void ovDrawString(u32 addr, u32 stride, u32 format, u32 width, int y, int x, u32 r, u32 g, u32 b, u8 *s)
 {
-    assert(addr == fb && stride == 720 && format == 1 && width == 400);
+    assert(addr == active_fb && stride == 720 && format == 1 && width == 400);
     assert(x == 56 && y == 28 && r == 255 && g == 255 && b == 255);
     assert(strlen((const char *)s) < sizeof(text));
     strcpy(text, (const char *)s);
@@ -271,7 +275,7 @@ void ovDrawString(u32 addr, u32 stride, u32 format, u32 width, int y, int x, u32
 Result svcFlushProcessDataCache(Handle proc, u32 start, u32 size)
 {
     assert(proc == CUR_PROCESS_HANDLE && start == queried);
-    assert(start + size == fb + 720 * (56 + last_width - 1) + 3 * (240 - 28 + 1));
+    assert(start + size == active_fb + 720 * (56 + last_width - 1) + 3 * (240 - 28 + 1));
     ++flushes;
     return 0;
 }
@@ -318,6 +322,26 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     assert(redraws == 2);
 }
 
+static void test_two_top_buffers_get_each_single_step(void)
+{
+    const unsigned before = redraws;
+    y_seed_frame_discard();
+    y_seed_frame_begin_update(770);
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 770", 0xffffff);
+    y_seed_frame_save((u8 *)(uintptr_t)fb2, 720, 1, "计时帧 770", 0xffffff);
+
+    y_seed_frame_begin_update(771);
+    y_seed_frame_refresh(771);
+    assert(redraws == before + 2 && strcmp(text, "771") == 0);
+    y_seed_frame_begin_update(772);
+    y_seed_frame_refresh(772);
+    assert(redraws == before + 4 && strcmp(text, "772") == 0);
+    // No more drawing a retained surface when the timer row disappears.
+    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, NULL, 0xffffff);
+    y_seed_frame_refresh(773);
+    assert(redraws == before + 4);
+}
+
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
@@ -326,4 +350,5 @@ int main(void)
     test_other_titles_still_step_at_the_bottom_screen();
     test_unavailable_buttons_and_non_g6();
     test_seed_frame_refresh_validates_the_retained_draw();
+    test_two_top_buffers_get_each_single_step();
 }

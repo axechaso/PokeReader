@@ -1,7 +1,7 @@
 use crate::{pnp, title::LoadedTitle, utils};
 use core::{
     mem, slice,
-    sync::atomic::{AtomicBool, AtomicU32, Ordering},
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 #[cfg(target_os = "horizon")]
@@ -142,12 +142,12 @@ struct Routes {
 static mut ROUTES: Option<Routes> = None;
 // Odd while a seed call is in flight. Even values identify completed tables.
 static MT_GENERATION: AtomicU32 = AtomicU32::new(0);
-// Show the live timer until the first save selection, including on native time.
-// B to title doesn't begin a new boot. Only the boot path brings this row back.
-static SHOW_MAIN_TIMER: AtomicBool = AtomicBool::new(true);
+// A startup can complete a non-boot seed before the user's title confirmation.
+// Keep the timer through the first such completion; a new boot resets the count.
+static NON_BOOT_SEED_COMPLETIONS: AtomicU32 = AtomicU32::new(0);
 
 pub fn show_main_timer() -> bool {
-    seed_hook_installed() && SHOW_MAIN_TIMER.load(Ordering::Acquire)
+    seed_hook_installed() && NON_BOOT_SEED_COMPLETIONS.load(Ordering::Acquire) < 2
 }
 
 static TINYMT_GENERATION: AtomicU32 = AtomicU32::new(0);
@@ -280,7 +280,12 @@ fn before_update() {
 }
 
 fn complete_mt_init(boot: bool) {
-    SHOW_MAIN_TIMER.store(boot, Ordering::Release);
+    if boot {
+        NON_BOOT_SEED_COMPLETIONS.store(0, Ordering::Release);
+    } else {
+        let _ = NON_BOOT_SEED_COMPLETIONS.fetch_update(Ordering::AcqRel, Ordering::Acquire,
+            |count| Some(count.saturating_add(1).min(2)));
+    }
     if y_mt_generation() & 1 != 0 {
         MT_GENERATION.fetch_add(1, Ordering::Release);
     }
@@ -372,9 +377,9 @@ mod tests {
 
     #[test]
     fn main_timer_follows_completed_seeding_even_without_a_time_override() {
-        for (boot, expected) in [(true, true), (false, false), (false, false), (true, true)] {
+        for (boot, expected) in [(true, true), (false, true), (false, false), (false, false), (true, true)] {
             complete_mt_init(boot);
-            assert_eq!(SHOW_MAIN_TIMER.load(Ordering::Acquire), expected);
+            assert_eq!(NON_BOOT_SEED_COMPLETIONS.load(Ordering::Acquire) < 2, expected);
         }
     }
 

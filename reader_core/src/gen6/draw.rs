@@ -38,7 +38,11 @@ pub fn draw_rng(header: Header, reader: &Gen6Reader, rng: &Gen6Rng) {
     let keys = if header.locked { "X+Y解锁 " } else { "←返回 X+Y锁定 " };
     pnp::pair(keys, HINT, g6_pause_keys(), SEED_COLOR);
     if let Some(frame) = crate::time_lock::last_y_confirm_frame() {
-        label_value(header.label, format_args!("  seed确认帧 {frame}"));
+        if let Some(press) = crate::time_lock::last_y_press_frame() {
+            label_value(header.label, format_args!(" A帧 {press} Seed帧 {frame}"));
+        } else {
+            label_value(header.label, format_args!(" Seed帧 {frame}"));
+        }
     } else {
         pnp::println_impl(header.label, ACCENT);
     }

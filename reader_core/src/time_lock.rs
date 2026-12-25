@@ -183,6 +183,7 @@ struct YFrames {
     current: AtomicU32,
     selected: AtomicU32,
     last_confirm: AtomicU32,
+    last_press: AtomicU32,
 }
 
 impl YFrames {
@@ -191,6 +192,7 @@ impl YFrames {
             current: AtomicU32::new(0),
             selected: AtomicU32::new(NO_FRAME),
             last_confirm: AtomicU32::new(NO_FRAME),
+            last_press: AtomicU32::new(NO_FRAME),
         }
     }
 
@@ -205,6 +207,9 @@ impl YFrames {
     fn take_seed_frame(&self, is_boot: bool) -> u32 {
         let selected = self.selected.swap(NO_FRAME, Ordering::AcqRel);
         self.last_confirm.store(NO_FRAME, Ordering::Relaxed);
+        // Display-only: preserve the selected input even if it fell outside the
+        // existing confirmation window. Do not change the frame used by RNG.
+        self.last_press.store(if is_boot { NO_FRAME } else { selected }, Ordering::Relaxed);
         if is_boot {
             self.current.store(0, Ordering::Relaxed);
             return 0;
@@ -228,6 +233,11 @@ pub fn advance_y_seed_frame(confirm: bool) {
 
 pub fn last_y_confirm_frame() -> Option<u32> {
     let frame = Y_FRAMES.last_confirm.load(Ordering::Relaxed);
+    (frame != NO_FRAME).then_some(frame)
+}
+
+pub fn last_y_press_frame() -> Option<u32> {
+    let frame = Y_FRAMES.last_press.load(Ordering::Relaxed);
     (frame != NO_FRAME).then_some(frame)
 }
 
@@ -811,10 +821,22 @@ mod tests {
             frames.advance(false);
         }
         assert_eq!(frames.take_seed_frame(false), CONFIRM_WINDOW + 1);
+        assert_eq!(frames.last_press.load(Ordering::Relaxed), 0);
         frames.advance(true);
         assert_eq!(frames.take_seed_frame(true), 0);
+        assert_eq!(frames.last_press.load(Ordering::Relaxed), NO_FRAME);
         frames.advance(false);
         assert_eq!(frames.take_seed_frame(false), 1);
+    }
+
+    #[test]
+    fn oras_late_seed_keeps_press_as_diagnostic_only() {
+        let frames = YFrames::new();
+        for _ in 0..535 { frames.advance(false); }
+        frames.advance(true);
+        for _ in 536..770 { frames.advance(false); }
+        assert_eq!(frames.take_seed_frame(false), 770);
+        assert_eq!(frames.last_press.load(Ordering::Relaxed), 535);
     }
 
     #[test]

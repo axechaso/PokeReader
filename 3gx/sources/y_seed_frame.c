@@ -14,14 +14,17 @@ enum {
 // The retained surface is only accessed by the thread that runs the game loop.
 // A different render thread can still draw the normal overlay in its frame hook.
 static atomic_uintptr_t update_thread;
-static struct {
+typedef struct {
     u32 framebuffer;
     u32 stride;
     u32 format;
     u32 color;
     u32 shown_frame;
     unsigned digits;
-} last_draw;
+} TimerSurface;
+// The top screen alternates between two rendered buffers. Retain both so that
+// a paused one-frame step updates whichever buffer the LCD is displaying.
+static TimerSurface surfaces[2];
 
 static bool on_update_thread(void)
 {
@@ -37,25 +40,34 @@ void y_seed_frame_begin_update(u32 frame)
     }
     // A normal display can skip an update. Keep its last surface briefly, and
     // drop it if there is no recent matching overlay or the frame clock resets.
-    if (on_update_thread() && last_draw.framebuffer && frame - last_draw.shown_frame > 2)
-        last_draw.framebuffer = 0;
+    if (on_update_thread()) {
+        for (unsigned i = 0; i < 2; ++i) {
+            if (surfaces[i].framebuffer && frame - surfaces[i].shown_frame > 2)
+                surfaces[i].framebuffer = 0;
+        }
+    }
 }
 
 void y_seed_frame_discard(void)
 {
-    if (on_update_thread()) last_draw.framebuffer = 0;
+    if (on_update_thread()) memset(surfaces, 0, sizeof(surfaces));
 }
 
 void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line, u32 color)
 {
     if (!on_update_thread()) return;
-    last_draw.framebuffer = 0;
-    if (!line || strncmp(line, frame_prefix, sizeof(frame_prefix) - 1) != 0) return;
+    if (!line || strncmp(line, frame_prefix, sizeof(frame_prefix) - 1) != 0) {
+        y_seed_frame_discard();
+        return;
+    }
 
     format &= 0xf;
-    if (format < 1 || format > 3 || stride != (format == 1 ? 3 : 2) * SCREEN_HEIGHT) return;
     const uintptr_t addr = (uintptr_t)framebuffer;
-    if (!addr || (addr & 3) || addr > UINT32_MAX - SCREEN_WIDTH * stride) return;
+    if (format < 1 || format > 3 || stride != (format == 1 ? 3 : 2) * SCREEN_HEIGHT ||
+        !addr || (addr & 3) || addr > UINT32_MAX - SCREEN_WIDTH * stride) {
+        y_seed_frame_discard();
+        return;
+    }
 
     const char *number = line + sizeof(frame_prefix) - 1;
     u64 frame = 0;
@@ -64,19 +76,23 @@ void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line
         frame = frame * 10 + (unsigned)(number[digits] - '0');
         ++digits;
     }
-    if (!digits || number[digits] != '\0' || frame > UINT32_MAX) return;
+    if (!digits || number[digits] != '\0' || frame > UINT32_MAX) {
+        y_seed_frame_discard();
+        return;
+    }
 
-    last_draw.framebuffer = (u32)addr;
-    last_draw.stride = stride;
-    last_draw.format = format;
-    last_draw.color = color;
-    last_draw.shown_frame = (u32)frame;
-    last_draw.digits = digits;
+    unsigned slot;
+    if (surfaces[0].framebuffer == addr) slot = 0;
+    else if (surfaces[1].framebuffer == addr) slot = 1;
+    else if (!surfaces[0].framebuffer) slot = 0;
+    else if (!surfaces[1].framebuffer) slot = 1;
+    else slot = surfaces[0].shown_frame <= surfaces[1].shown_frame ? 0 : 1;
+    surfaces[slot] = (TimerSurface){(u32)addr, stride, format, color, (u32)frame, digits};
 }
 
-void y_seed_frame_refresh(u32 frame)
+static void refresh_surface(TimerSurface *surface, u32 frame)
 {
-    if (!on_update_thread() || !last_draw.framebuffer || frame == last_draw.shown_frame) return;
+    if (!surface->framebuffer || frame == surface->shown_frame) return;
 
     u8 number[MAX_DIGITS + 1];
     u8 *text = number + MAX_DIGITS;
@@ -88,10 +104,10 @@ void y_seed_frame_refresh(u32 frame)
     } while (remaining);
     const unsigned digits = (unsigned)(number + MAX_DIGITS - text);
 
-    const unsigned cols = 8 * (last_draw.digits > digits ? last_draw.digits : digits);
-    const u32 addr = last_draw.framebuffer;
-    const u32 stride = last_draw.stride;
-    const u32 format = last_draw.format;
+    const unsigned cols = 8 * (surface->digits > digits ? surface->digits : digits);
+    const u32 addr = surface->framebuffer;
+    const u32 stride = surface->stride;
+    const u32 format = surface->format;
     const unsigned bpp = format == 1 ? 3 : 2;
     const u32 start = addr + stride * FRAME_X + bpp * (SCREEN_HEIGHT - (FRAME_Y + 7));
     const u32 end = addr + stride * (FRAME_X + cols - 1) + bpp * (SCREEN_HEIGHT - FRAME_Y + 1);
@@ -100,16 +116,22 @@ void y_seed_frame_refresh(u32 frame)
     if (R_FAILED(svcQueryMemory(&mem, &page, start)) ||
         !(mem.perm & MEMPERM_WRITE) || mem.base_addr > start ||
         (u64)mem.base_addr + mem.size < end) {
-        last_draw.framebuffer = 0;
+        surface->framebuffer = 0;
         return;
     }
 
     // Clear the old digits only. The prefix, other lines, and game stay intact.
-    const u32 color = last_draw.color;
+    const u32 color = surface->color;
     ovDrawRect(addr, stride, format, FRAME_Y, FRAME_X, 8, (int)cols, 0, 0, 0);
     ovDrawString(addr, stride, format, SCREEN_WIDTH, FRAME_Y, FRAME_X,
                  (color >> 16) & 0xff, (color >> 8) & 0xff, color & 0xff, text);
     svcFlushProcessDataCache(CUR_PROCESS_HANDLE, start, end - start);
-    last_draw.shown_frame = frame;
-    last_draw.digits = digits;
+    surface->shown_frame = frame;
+    surface->digits = digits;
+}
+
+void y_seed_frame_refresh(u32 frame)
+{
+    if (!on_update_thread()) return;
+    for (unsigned i = 0; i < 2; ++i) refresh_surface(&surfaces[i], frame);
 }
