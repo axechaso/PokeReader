@@ -237,6 +237,18 @@ static void test_unavailable_buttons_and_non_g6(void)
 static const u32 fb = 0x18100000;
 static const u32 fb2 = 0x18200000;
 static u32 active_fb;
+static bool physical_translation_enabled;
+static u32 physical_offset;
+u32 svcConvertVAToPA(const void *va, bool writeCheck)
+{
+    assert(writeCheck);
+    const uintptr_t addr = (uintptr_t)va;
+    if (!physical_translation_enabled) return 0;
+    if ((addr >= fb && addr < fb + 720 * SCREEN_WIDTH) ||
+        (addr >= fb2 && addr < fb2 + 720 * SCREEN_WIDTH))
+        return (u32)addr + physical_offset;
+    return 0;
+}
 static u32 current_thread;
 static u32 tls_commands[2];
 static u32 framebuffer_permissions;
@@ -383,14 +395,14 @@ static void test_title_timer_steps_do_not_release_game_loop(void)
     assert(completed == 535); // Still the same game update until A resumes.
     assert(manual_steps == 2 && manual_timer == 537);
     assert(y_take_last_a_frame() == 537);
-    u32 diag[13];
+    u32 diag[15];
     y_seed_frame_diag_read(diag);
     assert(diag[0] == 1 && diag[1] == 535 && diag[2] == 2 && diag[3] == 537);
 }
 
 static void test_title_timer_diagnostic_reports_buffer_refresh(void)
 {
-    u32 diag[13];
+    u32 diag[15];
     y_seed_frame_discard();
     framebuffer_permissions = MEMPERM_READ | MEMPERM_WRITE;
     framebuffer_size = 720 * SCREEN_WIDTH;
@@ -408,6 +420,35 @@ static void test_title_timer_diagnostic_reports_buffer_refresh(void)
     y_seed_frame_discard();
 }
 
+static void test_vram_fallback_validates_the_captured_mapping(void)
+{
+    u32 diag[15];
+    y_seed_frame_discard();
+    physical_translation_enabled = true;
+    physical_offset = 0;
+    // The mapping query reports a reserved/read-only region even though
+    // the recently presented VRAM buffer translates with write checking.
+    framebuffer_permissions = MEMPERM_READ;
+    framebuffer_size = 720 * SCREEN_WIDTH;
+    y_seed_frame_begin_update(332);
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 331", 0xffffff);
+    y_seed_frame_diag_start(332);
+    y_seed_frame_refresh(332);
+    y_seed_frame_diag_step(333);
+    y_seed_frame_refresh(333);
+    y_seed_frame_diag_read(diag);
+    assert(diag[9] == 2 && diag[10] == 0 && diag[13] == fb && diag[14] == 2);
+    // Even if a new mapping is writable, an identity change must reject it.
+    physical_offset = 0x1000;
+    y_seed_frame_refresh(334);
+    y_seed_frame_diag_end();
+    y_seed_frame_diag_read(diag);
+    assert(diag[9] == 2 && diag[10] == 1 && diag[14] == 2);
+    physical_translation_enabled = false;
+    framebuffer_permissions = MEMPERM_READ | MEMPERM_WRITE;
+    y_seed_frame_discard();
+}
+
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
@@ -420,4 +461,5 @@ int main(void)
     test_a_edge_records_its_own_frame_without_changing_confirmation();
     test_title_timer_steps_do_not_release_game_loop();
     test_title_timer_diagnostic_reports_buffer_refresh();
+    test_vram_fallback_validates_the_captured_mapping();
 }

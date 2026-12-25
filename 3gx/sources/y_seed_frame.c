@@ -4,6 +4,9 @@
 #include <stdint.h>
 #include <string.h>
 
+// Luma 3GX already uses this translation SVC for its game hooks.
+extern u32 svcConvertVAToPA(const void *VA, bool writeCheck);
+
 static const char frame_prefix[] = "计时帧 ";
 enum {
     FRAME_X = OV_LEFT + 3 * 12 + 8,
@@ -32,6 +35,7 @@ typedef struct {
     u32 color;
     u32 shown_frame;
     unsigned digits;
+    u32 physical_base;
 } TimerSurface;
 // The top screen alternates between two rendered buffers. Retain both so that
 // a paused one-frame step updates whichever buffer the LCD is displaying.
@@ -43,7 +47,7 @@ static TimerSurface surfaces[2];
 enum {
     D_VALID, D_PAUSE, D_STEPS, D_FINAL, D_BUFFERS, D_CAPTURE_FRAME,
     D_CAPTURE_CODE, D_STRIDE, D_FORMAT, D_DRAWS, D_MAP_FAIL, D_FLUSH_FAIL,
-    D_EMPTY_REFRESH, D_COUNT
+    D_EMPTY_REFRESH, D_PHYSICAL, D_FALLBACK, D_COUNT
 };
 static u32 diag[D_COUNT];
 static bool diag_active;
@@ -60,7 +64,12 @@ void y_seed_frame_diag_start(u32 frame)
     diag[D_CAPTURE_CODE] = capture_code;
     diag[D_STRIDE] = capture_stride;
     diag[D_FORMAT] = capture_format;
-    for (unsigned i = 0; i < 2; ++i) if (surfaces[i].framebuffer) ++diag[D_BUFFERS];
+    for (unsigned i = 0; i < 2; ++i) {
+        if (surfaces[i].framebuffer) {
+            ++diag[D_BUFFERS];
+            diag[D_PHYSICAL] = surfaces[i].physical_base;
+        }
+    }
     y_seed_frame_draw_end();
 }
 
@@ -78,7 +87,7 @@ void y_seed_frame_diag_end(void)
     y_seed_frame_draw_end();
 }
 
-void y_seed_frame_diag_read(u32 out[13])
+void y_seed_frame_diag_read(u32 out[15])
 {
     y_seed_frame_draw_begin();
     memcpy(out, diag, sizeof(diag));
@@ -147,9 +156,41 @@ void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line
     else if (!surfaces[0].framebuffer) slot = 0;
     else if (!surfaces[1].framebuffer) slot = 1;
     else slot = surfaces[0].shown_frame <= surfaces[1].shown_frame ? 0 : 1;
-    surfaces[slot] = (TimerSurface){(u32)addr, stride, format, color, (u32)frame, digits};
+    // Capture the identity of the framebuffer just presented by the game.
+    // Do not map new memory or change its permissions.
+    const u32 physical_base = svcConvertVAToPA((const void *)addr, true);
+    surfaces[slot] = (TimerSurface){(u32)addr, stride, format, color, (u32)frame, digits, physical_base};
     capture_code = 0;
     capture_frame = (u32)frame;
+}
+
+// Some GPU buffers are mapped through VRAM/linear-memory aliases that do
+// not appear as a writable process region in QueryMemory. Check the exact
+// captured buffer's physical identity and every page of the timer rectangle
+// with Luma's write-checked translation instead. Never map or redirect writes.
+static bool same_presented_mapping(const TimerSurface *surface, u32 start, u32 end)
+{
+    const u32 base = surface->framebuffer, physical = surface->physical_base;
+    if (!physical || start < base || end <= start ||
+        (u64)end > (u64)base + SCREEN_WIDTH * surface->stride)
+        return false;
+    const u64 first = (u64)physical + (start - base);
+    const u64 last = (u64)physical + (end - base);
+    const bool vram = first >= 0x18000000u && last <= 0x18600000u;
+    const bool fcram = first >= 0x20000000u && last <= 0x30000000u;
+    if (!vram && !fcram) return false;
+    // Verify the base identity and each virtual page against the original
+    // contiguous GPU buffer. A changed, missing, or non-writable page rejects it.
+    if (svcConvertVAToPA((const void *)(uintptr_t)base, true) != physical) return false;
+    for (u32 va = start;;) {
+        if (svcConvertVAToPA((const void *)(uintptr_t)va, true) != physical + (va - base))
+            return false;
+        const u64 next = ((u64)va & ~0xfffull) + 0x1000;
+        if (next >= end) break;
+        va = (u32)next;
+    }
+    return svcConvertVAToPA((const void *)(uintptr_t)(end - 1), true) ==
+        physical + (end - 1 - base);
 }
 
 static void refresh_surface(TimerSurface *surface, u32 frame)
@@ -175,12 +216,16 @@ static void refresh_surface(TimerSurface *surface, u32 frame)
     const u32 end = addr + stride * (FRAME_X + cols - 1) + bpp * (SCREEN_HEIGHT - FRAME_Y + 1);
     MemInfo mem;
     PageInfo page;
-    if (R_FAILED(svcQueryMemory(&mem, &page, start)) ||
-        !(mem.perm & MEMPERM_WRITE) || mem.base_addr > start ||
-        (u64)mem.base_addr + mem.size < end) {
-        if (diag_active) ++diag[D_MAP_FAIL];
-        surface->framebuffer = 0;
-        return;
+    const bool queried_writable = R_SUCCEEDED(svcQueryMemory(&mem, &page, start)) &&
+        (mem.perm & MEMPERM_WRITE) && mem.base_addr <= start &&
+        (u64)mem.base_addr + mem.size >= end;
+    if (!queried_writable) {
+        if (!same_presented_mapping(surface, start, end)) {
+            if (diag_active) ++diag[D_MAP_FAIL];
+            surface->framebuffer = 0;
+            return;
+        }
+        if (diag_active) ++diag[D_FALLBACK];
     }
 
     // Clear the old digits only. The prefix, other lines, and game stay intact.

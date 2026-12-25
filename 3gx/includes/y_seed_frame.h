@@ -13,4 +13,4 @@ void y_seed_frame_discard(void);
 void y_seed_frame_diag_start(u32 frame);
 void y_seed_frame_diag_step(u32 frame);
 void y_seed_frame_diag_end(void);
-void y_seed_frame_diag_read(u32 out[13]);
+void y_seed_frame_diag_read(u32 out[15]);

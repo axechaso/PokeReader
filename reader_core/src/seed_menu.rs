@@ -146,13 +146,13 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
         #[cfg(target_os = "horizon")]
         if !view.editing {
             extern "C" { fn y_seed_frame_diag_read(out: *mut u32); }
-            let mut d = [0u32; 13];
+            let mut d = [0u32; 15];
             unsafe { y_seed_frame_diag_read(d.as_mut_ptr()) };
             if d[0] != 0 {
                 pnp::println!("DBG P:{} S:{} T:{}", d[1], d[2], d[3]);
                 pnp::println!("BUF:{} LAST:{} E:{}", d[4], d[5], d[6]);
-                pnp::println!("STR:{} FMT:{} DRAW:{}", d[7], d[8], d[9]);
-                pnp::println!("MAP:{} FLUSH:{} EMPTY:{}", d[10], d[11], d[12]);
+                pnp::println!("STR:{} FMT:{} DRAW:{} PA:{:08X}", d[7], d[8], d[9], d[13]);
+                pnp::println!("MAP:{} FLUSH:{} EMPTY:{} ALT:{}", d[10], d[11], d[12], d[14]);
             }
         }
     } else {
