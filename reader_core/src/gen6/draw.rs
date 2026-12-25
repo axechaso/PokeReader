@@ -17,7 +17,7 @@ pub fn draw_tinymt(reader: &Gen6Reader, rng: &Gen6Rng) {
     let tinymt_seed = reader.tinymt_seed();
 
     pnp::println!("TinyMT u32 Seed {:08X}", tinymt_seed);
-    pnp::println!("TinyMT 推进数 {}", tinymt.advances());
+    pnp::println!("TinyMT 帧数 {}", tinymt.advances());
     pnp::println!("");
     pnp::println!(color = ACCENT, "TinyMT 初始状态");
     pnp::println!("[3]{:08X} [2]{:08X}", tinymt_init_state[3], tinymt_init_state[2]);
@@ -31,18 +31,14 @@ pub fn draw_mt(rng: &Gen6Rng) {
     let mt = rng.mt();
     pnp::println!(color = SEED_COLOR, "初始 Seed {:08X}", mt.init_seed());
     pnp::println!("当前状态 {:08X}", mt.current_state());
-    pnp::println!("MT 推进数 {}", mt.advances());
+    pnp::println!("MT 帧数 {}", mt.advances());
 }
 
 pub fn draw_rng(header: Header, reader: &Gen6Reader, rng: &Gen6Rng) {
     let keys = if header.locked { "X+Y解锁 " } else { "←返回 X+Y锁定 " };
     pnp::pair(keys, HINT, g6_pause_keys(), SEED_COLOR);
-    if let Some(frame) = crate::time_lock::last_y_confirm_frame() {
-        if let Some(press) = crate::time_lock::last_y_press_frame() {
-            label_value(header.label, format_args!(" A帧 {press} Seed帧 {frame}"));
-        } else {
-            label_value(header.label, format_args!(" Seed帧 {frame}"));
-        }
+    if let Some(press) = crate::time_lock::last_y_press_frame() {
+        label_value(header.label, format_args!(" A键帧 {press}"));
     } else {
         pnp::println_impl(header.label, ACCENT);
     }

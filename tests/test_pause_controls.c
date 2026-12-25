@@ -280,12 +280,19 @@ Result svcFlushProcessDataCache(Handle proc, u32 start, u32 size)
     return 0;
 }
 
+static void publish_timer(u8 *framebuffer, u32 stride, u32 format, const char *line, u32 color)
+{
+    y_seed_frame_draw_begin();
+    y_seed_frame_save(framebuffer, stride, format, line, color);
+    y_seed_frame_draw_end();
+}
+
 static void test_seed_frame_refresh_validates_the_retained_draw(void)
 {
     framebuffer_permissions = MEMPERM_READ | MEMPERM_WRITE;
     framebuffer_size = 720 * SCREEN_WIDTH;
     y_seed_frame_begin_update(998);
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 998", 0xffffff);
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 998", 0xffffff);
 
     // Either a skipped render or a step may leave the last overlaid surface on screen.
     y_seed_frame_begin_update(1000);
@@ -294,32 +301,32 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     assert(strcmp(text, "1000") == 0 && last_width == 32);
 
     current_thread = 1;
-    y_seed_frame_save((u8 *)(uintptr_t)(fb + 0x10000), 720, 1, "计时帧 42", 0xffffff);
+    publish_timer((u8 *)(uintptr_t)fb2, 720, 1, "计时帧 1000", 0xffffff);
     y_seed_frame_refresh(1001);
     assert(redraws == 1);
     current_thread = 0;
     y_seed_frame_refresh(1001);
-    assert(redraws == 2 && strcmp(text, "1001") == 0);
+    assert(redraws == 3 && strcmp(text, "1001") == 0);
 
     y_seed_frame_begin_update(1004);
     y_seed_frame_refresh(1004);
-    assert(redraws == 2);
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 721, 1, "计时帧 1004", 0xffffff);
+    assert(redraws == 3);
+    publish_timer((u8 *)(uintptr_t)fb, 721, 1, "计时帧 1004", 0xffffff);
     y_seed_frame_refresh(1005);
-    assert(redraws == 2);
+    assert(redraws == 3);
 
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1006", 0xffffff);
-    framebuffer_size = queried - fb + 1;
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1006", 0xffffff);
+    framebuffer_size = queried - active_fb + 1;
     y_seed_frame_refresh(1007);
-    assert(redraws == 2 && clears == redraws && flushes == redraws);
+    assert(redraws == 3 && clears == redraws && flushes == redraws);
     framebuffer_size = 720 * SCREEN_WIDTH;
     y_seed_frame_refresh(1008); // A failed validation discarded this address.
-    assert(redraws == 2);
+    assert(redraws == 3);
 
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1008", 0xffffff);
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 1008", 0xffffff);
     y_seed_frame_discard();
     y_seed_frame_refresh(1009);
-    assert(redraws == 2);
+    assert(redraws == 3);
 }
 
 static void test_two_top_buffers_get_each_single_step(void)
@@ -327,8 +334,11 @@ static void test_two_top_buffers_get_each_single_step(void)
     const unsigned before = redraws;
     y_seed_frame_discard();
     y_seed_frame_begin_update(770);
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, "计时帧 770", 0xffffff);
-    y_seed_frame_save((u8 *)(uintptr_t)fb2, 720, 1, "计时帧 770", 0xffffff);
+    // Both buffers are presented by a different thread from the game update.
+    current_thread = 1;
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 770", 0xffffff);
+    publish_timer((u8 *)(uintptr_t)fb2, 720, 1, "计时帧 770", 0xffffff);
+    current_thread = 0;
 
     y_seed_frame_begin_update(771);
     y_seed_frame_refresh(771);
@@ -337,9 +347,22 @@ static void test_two_top_buffers_get_each_single_step(void)
     y_seed_frame_refresh(772);
     assert(redraws == before + 4 && strcmp(text, "772") == 0);
     // No more drawing a retained surface when the timer row disappears.
-    y_seed_frame_save((u8 *)(uintptr_t)fb, 720, 1, NULL, 0xffffff);
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, NULL, 0xffffff);
     y_seed_frame_refresh(773);
     assert(redraws == before + 4);
+}
+
+static void test_a_edge_records_its_own_frame_without_changing_confirmation(void)
+{
+    init_pause_controls(pokemon_x);
+    enable_y_logic_pause();
+    completed = 535;
+    INPUT(KEY_A);
+    assert(!update());
+    assert(y_take_last_a_frame() == 535);
+    INPUT(KEY_A);
+    assert(!update());
+    assert(y_take_last_a_frame() == UINT32_MAX);
 }
 
 int main(void)
@@ -351,4 +374,5 @@ int main(void)
     test_unavailable_buttons_and_non_g6();
     test_seed_frame_refresh_validates_the_retained_draw();
     test_two_top_buffers_get_each_single_step();
+    test_a_edge_records_its_own_frame_without_changing_confirmation();
 }

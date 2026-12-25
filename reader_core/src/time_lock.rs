@@ -231,11 +231,6 @@ pub fn advance_y_seed_frame(confirm: bool) {
     Y_FRAMES.advance(confirm);
 }
 
-pub fn last_y_confirm_frame() -> Option<u32> {
-    let frame = Y_FRAMES.last_confirm.load(Ordering::Relaxed);
-    (frame != NO_FRAME).then_some(frame)
-}
-
 pub fn last_y_press_frame() -> Option<u32> {
     let frame = Y_FRAMES.last_press.load(Ordering::Relaxed);
     (frame != NO_FRAME).then_some(frame)
@@ -306,9 +301,14 @@ pub fn override_y_tinymt_time_call(regs: &mut [u32]) -> bool {
     write_y_seed_time(regs, 0).is_some()
 }
 
-pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool) -> bool {
+pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool, input_frame: u32) -> bool {
     // A cold boot may precede the first safe SD read. Still reset the frame origin.
     let frame = Y_FRAMES.take_seed_frame(is_boot);
+    // Input diagnostics only: the last observed rising edge is read separately
+    // from the selected frame and has no effect on the existing seed clock.
+    if !is_boot && input_frame != NO_FRAME {
+        Y_FRAMES.last_press.store(input_frame, Ordering::Relaxed);
+    }
     let Some(game_ms) = write_y_seed_time(regs, frame) else {
         return false;
     };

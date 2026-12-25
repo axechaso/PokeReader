@@ -8,6 +8,7 @@ use core::{
 extern "C" {
     fn enable_y_logic_pause();
     fn y_before_update(frame: u32) -> bool;
+    fn y_take_last_a_frame() -> u32;
     fn pokereader_y_seed_hook_entry();
 }
 
@@ -322,7 +323,11 @@ fn override_os_time(profile: &SeedProfile, regs: &mut [u32], stack_pointer: *con
         return false;
     };
     MT_GENERATION.fetch_or(1, Ordering::AcqRel);
-    crate::time_lock::override_y_os_time_call(regs, is_boot)
+    #[cfg(target_os = "horizon")]
+    let input_frame = unsafe { y_take_last_a_frame() };
+    #[cfg(not(target_os = "horizon"))]
+    let input_frame = u32::MAX;
+    crate::time_lock::override_y_os_time_call(regs, is_boot, input_frame)
 }
 
 #[cfg_attr(target_os = "horizon", export_name = "pokereader_y_seed_dispatch")]

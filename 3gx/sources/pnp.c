@@ -44,22 +44,17 @@ static void reset_print(void)
   focus.count = 0;
 }
 
-u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
+static u32 draw_to_screen_impl(u8 *framebuffer, u32 stride, u32 format, bool capture_timer)
 {
   const u32 fmt = format & 15;
   if (!framebuffer || fmt < 1 || fmt > 3 || stride < (fmt == 1 ? 720u : 480u)) {
-    y_seed_frame_discard();
+    if (capture_timer) y_seed_frame_save(NULL, 0, 0, NULL, 0);
     reset_print();
     return 0;
   }
-  if (screenId == 0 && y_logic_shoulder_mode())
-  {
-    // The paused redraw updates just the number, in its original suffix color.
-    const u32 color = suffixes[1].start ? suffixes[1].color : print_buffer_color[1];
-    y_seed_frame_save(framebuffer, stride, format, buffer_index >= 2 ? print_buffer[1] : NULL, color);
-  }
   if (buffer_index == 0)
   {
+    if (capture_timer) y_seed_frame_save(NULL, 0, 0, NULL, 0);
     return 0;
   }
 
@@ -78,8 +73,21 @@ u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
     ovHighlightDigits((u32)framebuffer, stride, format, rows[focus.line],
                       print_buffer[focus.line], focus.start, focus.count);
   }
+  if (capture_timer) {
+    const u32 color = suffixes[1].start ? suffixes[1].color : print_buffer_color[1];
+    y_seed_frame_save(framebuffer, stride, format, buffer_index >= 2 ? print_buffer[1] : NULL, color);
+  }
   const u32 columns = panel_width + 18;
   reset_print();
+  return columns;
+}
+
+u32 draw_to_screen(u32 screenId, u8 *framebuffer, u32 stride, u32 format)
+{
+  const bool capture_timer = screenId == 0 && y_logic_shoulder_mode();
+  if (capture_timer) y_seed_frame_draw_begin();
+  const u32 columns = draw_to_screen_impl(framebuffer, stride, format, capture_timer);
+  if (capture_timer) y_seed_frame_draw_end();
   return columns;
 }
 

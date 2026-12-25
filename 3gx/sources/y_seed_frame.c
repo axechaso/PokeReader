@@ -11,9 +11,21 @@ enum {
     MAX_DIGITS = 10,
 };
 
-// The retained surface is only accessed by the thread that runs the game loop.
-// A different render thread can still draw the normal overlay in its frame hook.
+// The game update and top-screen render callbacks need not be the same thread.
+// Serialize the retained overlay surfaces and drawing of the timer region.
 static atomic_uintptr_t update_thread;
+static atomic_flag draw_lock = ATOMIC_FLAG_INIT;
+
+void y_seed_frame_draw_begin(void)
+{
+    while (atomic_flag_test_and_set_explicit(&draw_lock, memory_order_acquire))
+        svcSleepThread(8000000);
+}
+
+void y_seed_frame_draw_end(void)
+{
+    atomic_flag_clear_explicit(&draw_lock, memory_order_release);
+}
 typedef struct {
     u32 framebuffer;
     u32 stride;
@@ -41,23 +53,28 @@ void y_seed_frame_begin_update(u32 frame)
     // A normal display can skip an update. Keep its last surface briefly, and
     // drop it if there is no recent matching overlay or the frame clock resets.
     if (on_update_thread()) {
+        y_seed_frame_draw_begin();
         for (unsigned i = 0; i < 2; ++i) {
             if (surfaces[i].framebuffer && frame - surfaces[i].shown_frame > 2)
                 surfaces[i].framebuffer = 0;
         }
+        y_seed_frame_draw_end();
     }
 }
 
 void y_seed_frame_discard(void)
 {
-    if (on_update_thread()) memset(surfaces, 0, sizeof(surfaces));
+    y_seed_frame_draw_begin();
+    memset(surfaces, 0, sizeof(surfaces));
+    y_seed_frame_draw_end();
 }
 
 void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line, u32 color)
 {
-    if (!on_update_thread()) return;
+    // Called with draw_lock held, after the top-screen overlay is complete.
+    // Accept the render worker's address as well as the update thread's.
     if (!line || strncmp(line, frame_prefix, sizeof(frame_prefix) - 1) != 0) {
-        y_seed_frame_discard();
+        memset(surfaces, 0, sizeof(surfaces));
         return;
     }
 
@@ -65,7 +82,7 @@ void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line
     const uintptr_t addr = (uintptr_t)framebuffer;
     if (format < 1 || format > 3 || stride != (format == 1 ? 3 : 2) * SCREEN_HEIGHT ||
         !addr || (addr & 3) || addr > UINT32_MAX - SCREEN_WIDTH * stride) {
-        y_seed_frame_discard();
+        memset(surfaces, 0, sizeof(surfaces));
         return;
     }
 
@@ -77,7 +94,7 @@ void y_seed_frame_save(u8 *framebuffer, u32 stride, u32 format, const char *line
         ++digits;
     }
     if (!digits || number[digits] != '\0' || frame > UINT32_MAX) {
-        y_seed_frame_discard();
+        memset(surfaces, 0, sizeof(surfaces));
         return;
     }
 
@@ -133,5 +150,7 @@ static void refresh_surface(TimerSurface *surface, u32 frame)
 void y_seed_frame_refresh(u32 frame)
 {
     if (!on_update_thread()) return;
+    y_seed_frame_draw_begin();
     for (unsigned i = 0; i < 2; ++i) refresh_surface(&surfaces[i], frame);
+    y_seed_frame_draw_end();
 }

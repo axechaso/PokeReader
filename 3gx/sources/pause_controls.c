@@ -16,6 +16,7 @@ static bool y_logic_enabled;
 static atomic_uint y_waiting;
 static u32 y_previous_held;
 static bool y_confirmation_used;
+static atomic_uint y_last_a_frame;
 
 void init_pause_controls(u64 title_id)
 {
@@ -39,6 +40,7 @@ void init_pause_controls(u64 title_id)
     atomic_store(&y_waiting, false);
     y_previous_held = 0;
     y_confirmation_used = false;
+    atomic_store(&y_last_a_frame, UINT32_MAX);
 }
 
 void enable_y_logic_pause(void) { y_logic_enabled = true; }
@@ -125,16 +127,19 @@ void wait_if_paused(void)
     }
 }
 
-static u32 sample_y_input(u32 *pressed)
+static u32 sample_y_input(u32 frame, u32 *pressed)
 {
     // The overlay scans this same HID source separately. Its samples must not
     // change which shoulder presses the logic loop has already consumed.
     const u32 held = get_live_keys();
     *pressed = held & ~y_previous_held;
     y_previous_held = held;
+    if (*pressed & KEY_A) atomic_store(&y_last_a_frame, frame);
     if (!(held & KEY_A)) y_confirmation_used = false;
     return held;
 }
+
+u32 y_take_last_a_frame(void) { return atomic_exchange(&y_last_a_frame, UINT32_MAX); }
 
 bool y_before_update(u32 frame)
 {
@@ -142,7 +147,7 @@ bool y_before_update(u32 frame)
     y_seed_frame_begin_update(frame);
 
     u32 pressed;
-    u32 held = sample_y_input(&pressed);
+    u32 held = sample_y_input(frame, &pressed);
     if (switch_pause_mode(held, pressed)) y_seed_frame_discard();
 
     if (y_logic_shoulder_mode() && chord_pressed(held, pressed, KEY_ZL | KEY_ZR))
@@ -154,8 +159,9 @@ bool y_before_update(u32 frame)
     if (!atomic_load(&paused)) return false;
 
     atomic_store(&y_waiting, true);
-    y_seed_frame_refresh(frame);
     for (;;) {
+        // A render worker may publish a buffer after the update thread pauses.
+        y_seed_frame_refresh(frame);
         const enum PauseAction action = pause_action(held, pressed, true);
         if (action != WAIT) {
             const bool confirmation = (held & KEY_A) && !y_confirmation_used;
@@ -168,6 +174,6 @@ bool y_before_update(u32 frame)
             return confirmation;
         }
         svcSleepThread(8000000);
-        held = sample_y_input(&pressed);
+        held = sample_y_input(frame, &pressed);
     }
 }

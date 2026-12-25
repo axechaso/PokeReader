@@ -33,7 +33,7 @@ pub fn draw_sos(header: Header, reader: &Gen7Reader, sos_rng: &mut RngWrapper<Sf
     header.value(format_args!("  连锁次数 {sos_chain_length}"));
     pnp::println!(color = SEED_COLOR, "SOS Seed {:08X}", sos_rng.init_seed());
     pnp::println!("当前状态 {:08X}", sos_state);
-    pnp::println!("推进数 {}", sos_rng.advances());
+    pnp::println!("帧数 {}", sos_rng.advances());
     pnp::println!("");
     if reader.orb_active() {
         pnp::println!(color = GREEN, "胆怯球已生效")
