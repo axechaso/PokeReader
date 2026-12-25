@@ -162,6 +162,7 @@ bool y_before_update(u32 frame, bool timer_only)
     if (!atomic_load(&paused)) return false;
 
     atomic_store(&y_waiting, true);
+    if (timer_only) y_seed_frame_diag_start(frame);
     for (;;) {
         // A render worker may publish a buffer after the update thread pauses.
         y_seed_frame_refresh(frame);
@@ -170,10 +171,12 @@ bool y_before_update(u32 frame, bool timer_only)
             // At the title, select the next synthetic clock frame without
             // releasing the game's logic update. Refresh the timer immediately.
             frame = y_step_seed_timer();
+            y_seed_frame_diag_step(frame);
             y_seed_frame_refresh(frame);
         } else if (action != WAIT) {
             const bool confirmation = (held & KEY_A) && !y_confirmation_used;
             if (confirmation) y_confirmation_used = true;
+            if (timer_only) y_seed_frame_diag_end();
             if (action == RESUME) {
                 atomic_store(&paused, false);
                 y_seed_frame_discard();

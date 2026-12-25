@@ -141,6 +141,20 @@ pub fn draw(keys: &mut Shortcuts, game: Game, menu_locked: bool) {
     if let Game::Gen6 { initial_seed, save_variable } = game {
         pnp::println!(color = SEED_COLOR, "初始 Seed {:08X}", initial_seed);
         pnp::println!("存档参数 {:08X}", save_variable);
+        // Diagnostic build: snapshot of the last title-only pause, not live
+        // game RNG state. Show the result after entering the save.
+        #[cfg(target_os = "horizon")]
+        if !view.editing {
+            extern "C" { fn y_seed_frame_diag_read(out: *mut u32); }
+            let mut d = [0u32; 13];
+            unsafe { y_seed_frame_diag_read(d.as_mut_ptr()) };
+            if d[0] != 0 {
+                pnp::println!("DBG P:{} S:{} T:{}", d[1], d[2], d[3]);
+                pnp::println!("BUF:{} LAST:{} E:{}", d[4], d[5], d[6]);
+                pnp::println!("STR:{} FMT:{} DRAW:{}", d[7], d[8], d[9]);
+                pnp::println!("MAP:{} FLUSH:{} EMPTY:{}", d[10], d[11], d[12]);
+            }
+        }
     } else {
         let device = if pnp::is_citra() { "Citra" } else { "实机" };
         if let Some((start, profile)) = measured {

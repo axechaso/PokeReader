@@ -383,6 +383,29 @@ static void test_title_timer_steps_do_not_release_game_loop(void)
     assert(completed == 535); // Still the same game update until A resumes.
     assert(manual_steps == 2 && manual_timer == 537);
     assert(y_take_last_a_frame() == 537);
+    u32 diag[13];
+    y_seed_frame_diag_read(diag);
+    assert(diag[0] == 1 && diag[1] == 535 && diag[2] == 2 && diag[3] == 537);
+}
+
+static void test_title_timer_diagnostic_reports_buffer_refresh(void)
+{
+    u32 diag[13];
+    y_seed_frame_discard();
+    framebuffer_permissions = MEMPERM_READ | MEMPERM_WRITE;
+    framebuffer_size = 720 * SCREEN_WIDTH;
+    y_seed_frame_begin_update(422);
+    publish_timer((u8 *)(uintptr_t)fb, 720, 1, "计时帧 421", 0xffffff);
+    y_seed_frame_diag_start(422);
+    y_seed_frame_refresh(422);
+    y_seed_frame_diag_step(423);
+    y_seed_frame_refresh(423);
+    y_seed_frame_diag_end();
+    y_seed_frame_diag_read(diag);
+    assert(diag[1] == 422 && diag[2] == 1 && diag[3] == 423);
+    assert(diag[4] == 1 && diag[5] == 421 && diag[6] == 0);
+    assert(diag[9] == 2 && diag[10] == 0 && diag[11] == 0);
+    y_seed_frame_discard();
 }
 
 int main(void)
@@ -396,4 +419,5 @@ int main(void)
     test_two_top_buffers_get_each_single_step();
     test_a_edge_records_its_own_frame_without_changing_confirmation();
     test_title_timer_steps_do_not_release_game_loop();
+    test_title_timer_diagnostic_reports_buffer_refresh();
 }
