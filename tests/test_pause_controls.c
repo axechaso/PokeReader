@@ -14,6 +14,9 @@ static const u32 *samples;
 static size_t samples_left;
 static u32 overlay_keys, previous_overlay_keys;
 static u32 completed;
+static u32 manual_timer;
+static unsigned manual_steps;
+u32 y_step_seed_timer(void) { ++manual_steps; return ++manual_timer; }
 static bool z_available = true;
 static unsigned z_requests;
 bool enable_z_buttons(void)
@@ -65,7 +68,7 @@ void svcSleepThread(s64 ns) { assert(ns == 8000000 || ns == 50000000); }
 
 static bool update(void)
 {
-    const bool confirmation = y_before_update(completed);
+    const bool confirmation = y_before_update(completed, false);
     assert(samples_left == 0);
     ++completed;
     return confirmation;
@@ -174,7 +177,7 @@ static void test_other_titles_still_step_at_the_bottom_screen(void)
     previous_overlay_keys = 0;
     sample_pause_controls();
     assert(host_g6_pause_mode() == 1);
-    assert(!y_before_update(0)); // Y-only gate has not been enabled.
+    assert(!y_before_update(0, false)); // Y-only gate has not been enabled.
 
     overlay_keys = pause_chord;
     previous_overlay_keys = 0;
@@ -303,10 +306,10 @@ static void test_seed_frame_refresh_validates_the_retained_draw(void)
     current_thread = 1;
     publish_timer((u8 *)(uintptr_t)fb2, 720, 1, "计时帧 1000", 0xffffff);
     y_seed_frame_refresh(1001);
-    assert(redraws == 1);
+    assert(redraws == 3 && strcmp(text, "1001") == 0);
     current_thread = 0;
     y_seed_frame_refresh(1001);
-    assert(redraws == 3 && strcmp(text, "1001") == 0);
+    assert(redraws == 3);
 
     y_seed_frame_begin_update(1004);
     y_seed_frame_refresh(1004);
@@ -365,6 +368,23 @@ static void test_a_edge_records_its_own_frame_without_changing_confirmation(void
     assert(y_take_last_a_frame() == UINT32_MAX);
 }
 
+static void test_title_timer_steps_do_not_release_game_loop(void)
+{
+    init_pause_controls(pokemon_y);
+    enable_y_logic_pause();
+    completed = 534;
+    INPUT(mode_chord);
+    assert(!update());
+    manual_timer = completed; // 535
+    manual_steps = 0;
+    INPUT(pause_chord, 0, KEY_ZR, KEY_ZR, 0, KEY_ZR, 0, KEY_A);
+    assert(y_before_update(completed, true));
+    assert(samples_left == 0);
+    assert(completed == 535); // Still the same game update until A resumes.
+    assert(manual_steps == 2 && manual_timer == 537);
+    assert(y_take_last_a_frame() == 537);
+}
+
 int main(void)
 {
     test_single_update_and_confirm_once_per_a_hold();
@@ -375,4 +395,5 @@ int main(void)
     test_seed_frame_refresh_validates_the_retained_draw();
     test_two_top_buffers_get_each_single_step();
     test_a_edge_records_its_own_frame_without_changing_confirmation();
+    test_title_timer_steps_do_not_release_game_loop();
 }

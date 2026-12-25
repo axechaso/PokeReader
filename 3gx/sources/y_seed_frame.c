@@ -13,7 +13,6 @@ enum {
 
 // The game update and top-screen render callbacks need not be the same thread.
 // Serialize the retained overlay surfaces and drawing of the timer region.
-static atomic_uintptr_t update_thread;
 static atomic_flag draw_lock = ATOMIC_FLAG_INIT;
 
 void y_seed_frame_draw_begin(void)
@@ -38,28 +37,16 @@ typedef struct {
 // a paused one-frame step updates whichever buffer the LCD is displaying.
 static TimerSurface surfaces[2];
 
-static bool on_update_thread(void)
-{
-    const uintptr_t owner = atomic_load(&update_thread);
-    return owner && owner == (uintptr_t)getThreadCommandBuffer();
-}
-
 void y_seed_frame_begin_update(u32 frame)
 {
-    if (atomic_load(&update_thread) == 0) {
-        uintptr_t unset = 0;
-        atomic_compare_exchange_strong(&update_thread, &unset, (uintptr_t)getThreadCommandBuffer());
+    // The caller is the game update hook. Do not pin its identity across
+    // resets; synchronization protects the two registered display surfaces.
+    y_seed_frame_draw_begin();
+    for (unsigned i = 0; i < 2; ++i) {
+        if (surfaces[i].framebuffer && frame - surfaces[i].shown_frame > 2)
+            surfaces[i].framebuffer = 0;
     }
-    // A normal display can skip an update. Keep its last surface briefly, and
-    // drop it if there is no recent matching overlay or the frame clock resets.
-    if (on_update_thread()) {
-        y_seed_frame_draw_begin();
-        for (unsigned i = 0; i < 2; ++i) {
-            if (surfaces[i].framebuffer && frame - surfaces[i].shown_frame > 2)
-                surfaces[i].framebuffer = 0;
-        }
-        y_seed_frame_draw_end();
-    }
+    y_seed_frame_draw_end();
 }
 
 void y_seed_frame_discard(void)
@@ -149,7 +136,6 @@ static void refresh_surface(TimerSurface *surface, u32 frame)
 
 void y_seed_frame_refresh(u32 frame)
 {
-    if (!on_update_thread()) return;
     y_seed_frame_draw_begin();
     for (unsigned i = 0; i < 2; ++i) refresh_surface(&surfaces[i], frame);
     y_seed_frame_draw_end();

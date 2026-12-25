@@ -48,3 +48,5 @@
 - 物种和特性名称取自 [PKHeX 的简体中文资源](https://github.com/kwsch/PKHeX/tree/cd20cbed02fb817663cd52ee711418a5d4563a4c/PKHeX.Core/Resources/text/other/zh-Hans)，按游戏编号取前 807 个物种和 233 个特性，采用 GPL-3.0 许可。软件许可见仓库根目录的 `LICENSE`。
 
 开发者可以运行 `python tools/build_zh_font.py` 离线检查字形覆盖。增加文案时，下载上述版本的 `fusion-pixel-font-12px-monospaced-bdf-v2026.11.10.zip`，将压缩包路径作为脚本的唯一参数运行，更新字库和许可文件。
+
+**G6 标题计时实验：** 时间已锁定且主菜单计时帧尚未隐藏，暂停后 ZR 仅增加计时帧 1，不推进游戏；A 记录该帧并恢复。进入存档后仍为原游戏逐帧。MT/TinyMT 运算不变。

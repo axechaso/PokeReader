@@ -7,7 +7,7 @@ use core::{
 #[cfg(target_os = "horizon")]
 extern "C" {
     fn enable_y_logic_pause();
-    fn y_before_update(frame: u32) -> bool;
+    fn y_before_update(frame: u32, timer_only: bool) -> bool;
     fn y_take_last_a_frame() -> u32;
     fn pokereader_y_seed_hook_entry();
 }
@@ -274,7 +274,10 @@ pub fn init(title: LoadedTitle) {
 fn before_update() {
     // Do not hold the clock/trace lock while a user waits for input.
     #[cfg(target_os = "horizon")]
-    let confirm = unsafe { y_before_update(crate::time_lock::y_seed_frame()) };
+    let confirm = unsafe {
+        let timer_only = show_main_timer() && crate::time_lock::y_seed_clock_active();
+        y_before_update(crate::time_lock::y_seed_frame(), timer_only)
+    };
     #[cfg(not(target_os = "horizon"))]
     let confirm = false;
     crate::time_lock::advance_y_seed_frame(confirm);

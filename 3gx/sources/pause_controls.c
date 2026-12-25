@@ -2,6 +2,9 @@
 #include "hid.h"
 #include "y_seed_frame.h"
 #include <stdatomic.h>
+#include <stdint.h>
+
+extern u32 y_step_seed_timer(void);
 
 enum PauseFamily { STANDARD, CRYSTAL, GEN6 };
 enum PauseAction { WAIT, STEP, RESUME };
@@ -141,7 +144,7 @@ static u32 sample_y_input(u32 frame, u32 *pressed)
 
 u32 y_take_last_a_frame(void) { return atomic_exchange(&y_last_a_frame, UINT32_MAX); }
 
-bool y_before_update(u32 frame)
+bool y_before_update(u32 frame, bool timer_only)
 {
     if (!y_logic_enabled) return false;
     y_seed_frame_begin_update(frame);
@@ -163,7 +166,12 @@ bool y_before_update(u32 frame)
         // A render worker may publish a buffer after the update thread pauses.
         y_seed_frame_refresh(frame);
         const enum PauseAction action = pause_action(held, pressed, true);
-        if (action != WAIT) {
+        if (timer_only && action == STEP && !(held & KEY_A)) {
+            // At the title, select the next synthetic clock frame without
+            // releasing the game's logic update. Refresh the timer immediately.
+            frame = y_step_seed_timer();
+            y_seed_frame_refresh(frame);
+        } else if (action != WAIT) {
             const bool confirmation = (held & KEY_A) && !y_confirmation_used;
             if (confirmation) y_confirmation_used = true;
             if (action == RESUME) {

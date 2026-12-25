@@ -204,6 +204,10 @@ impl YFrames {
         }
     }
 
+    fn step_timer_only(&self) -> u32 {
+        self.current.fetch_add(1, Ordering::Relaxed).wrapping_add(1)
+    }
+
     fn take_seed_frame(&self, is_boot: bool) -> u32 {
         let selected = self.selected.swap(NO_FRAME, Ordering::AcqRel);
         self.last_confirm.store(NO_FRAME, Ordering::Relaxed);
@@ -229,6 +233,13 @@ pub fn y_seed_frame() -> u32 {
 
 pub fn advance_y_seed_frame(confirm: bool) {
     Y_FRAMES.advance(confirm);
+}
+
+// Title-only manual timer selection. This updates the existing Seed clock
+// counter without permitting a game update or touching either RNG.
+#[no_mangle]
+pub extern "C" fn y_step_seed_timer() -> u32 {
+    Y_FRAMES.step_timer_only()
 }
 
 pub fn last_y_press_frame() -> Option<u32> {
@@ -319,7 +330,7 @@ pub fn override_y_os_time_call(regs: &mut [u32], is_boot: bool, input_frame: u32
     true
 }
 
-fn y_seed_clock_active() -> bool {
+pub(crate) fn y_seed_clock_active() -> bool {
     if !crate::gen6::seed_hook_installed() || !PLATFORM_READY.load(Ordering::Acquire) {
         return false;
     }
@@ -827,6 +838,20 @@ mod tests {
         assert_eq!(frames.last_press.load(Ordering::Relaxed), NO_FRAME);
         frames.advance(false);
         assert_eq!(frames.take_seed_frame(false), 1);
+    }
+
+    #[test]
+    fn title_manual_step_selects_adjacent_seed_clock_values() {
+        let frames = YFrames::new();
+        let clock = YSeedClock { target_ms: Some(822_340_000) };
+        for _ in 0..535 { frames.advance(false); }
+        assert_eq!(frames.step_timer_only(), 536);
+        assert_eq!(frames.step_timer_only(), 537);
+        frames.advance(true);
+        let chosen = frames.take_seed_frame(false);
+        assert_eq!(chosen, 537);
+        assert_eq!(clock.seed_time(chosen).unwrap().0, 822_348_950);
+        assert_eq!(frames.take_seed_frame(true), 0);
     }
 
     #[test]
