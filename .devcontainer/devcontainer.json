@@ -1,0 +1,7 @@
+{
+  "name": "PokeReader zh-CN",
+  "image": "zaksabeast/devkitarm-rust@sha256:f0281f83cf4c072804a637d094ecabb83108234dbca309a027187cf4d5d6a990",
+  "remoteUser": "root",
+  "postCreateCommand": "bash .devcontainer/setup.sh",
+  "remoteEnv": { "PATH": "/opt/pokereader-tests/bin:${containerEnv:PATH}" }
+}
